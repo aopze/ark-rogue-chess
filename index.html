@@ -319,7 +319,7 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .card-sheet-close{border:0;background:#eef2ff;color:#4338ca;width:28px;height:28px;border-radius:14px;font-size:1.1rem;line-height:1;cursor:pointer;font-family:inherit;flex:none;}
 .card-sheet-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 /* 只显示名字：两列等宽，名字长就换行，不乱撑 */
-.card-sheet-item{display:flex;align-items:center;justify-content:center;min-height:54px;padding:10px 12px;
+.card-sheet-item{position:relative;display:flex;align-items:center;justify-content:center;min-height:54px;padding:10px 12px;
   border:2px solid #c7d2fe;border-radius:12px;background:linear-gradient(160deg,#eef2ff,#fff);
   color:#312e81;font-size:.92rem;font-weight:700;line-height:1.35;text-align:center;
   word-break:break-all;cursor:pointer;transition:border-color .15s,box-shadow .15s;}
@@ -329,6 +329,11 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
   border-bottom:1px dashed #fcd34d;padding:7px 2px 4px;margin-top:4px;}
 .card-sheet-group:first-child{margin-top:0;}
 .card-sheet-empty{grid-column:1/-1;padding:18px 0;text-align:center;color:#94a3b8;font-size:.85rem;}
+/* GM 卡列表：右键置顶；置顶组与普通组之间用分隔线隔开 */
+.card-sheet-item.pinned{border-color:#f59e0b;background:linear-gradient(160deg,#fffbeb,#fff);}
+.card-sheet-item.pinned:after{content:'📌';position:absolute;top:3px;right:5px;font-size:.8rem;}
+.card-sheet-sep{grid-column:1/-1;display:flex;align-items:center;gap:8px;color:#b45309;font-size:.72rem;font-weight:700;padding:8px 2px 2px;}
+.card-sheet-sep:before,.card-sheet-sep:after{content:'';flex:1;height:1px;background:repeating-linear-gradient(90deg,#fcd34d 0 5px,transparent 5px 10px);}
 @media (max-width:360px){
   .card-sheet-item{font-size:.85rem;padding:8px 10px;min-height:48px;}
 }
@@ -4108,26 +4113,59 @@ function closeCardFull(){
    普通模式 → 列出自己的卡墙。
    GM 模式不再只看当前这张卡的主人，省得还要退回首页才能换人。 */
 let _gmSheetCards=[];
+/* 置顶只存在本机：key = uid|cid（cid 缺失退回名字），按「谁置顶的卡」区分。
+   GM 看到的卡属于成员，置顶是 GM 自己的查看偏好，不该写进云端。 */
+const _GM_PIN_KEY='yu7_gm_card_pins';
+function _loadGmPins(){
+  try{ return JSON.parse(localStorage.getItem(_GM_PIN_KEY)||'{}')||{}; }catch(e){ return {}; }
+}
+function _gmPinKey(uid,cid,name){ return String(uid)+'|'+(cid||('n:'+name)); }
+/* 右键切置顶：阻止浏览器菜单，写本机，然后按新顺序重建抽屉 */
+function toggleGmCardPin(ev,i){
+  if(ev&&ev.preventDefault) ev.preventDefault();
+  const it=_gmSheetCards[i];
+  if(!it) return false;
+  const key=_gmPinKey(it.uid,it.cid,it.name), pins=_loadGmPins();
+  if(pins[key]) delete pins[key]; else pins[key]=1;
+  try{ localStorage.setItem(_GM_PIN_KEY,JSON.stringify(pins)); }catch(e){}
+  toast(pins[key]?'📌 已置顶「'+it.name+'」':'已取消置顶「'+it.name+'」');
+  const wrap=$('#card-list-sheet'), grid=$('#card-list-sheet-grid');
+  if(wrap&&wrap.classList.contains('show')&&grid) grid.innerHTML=_gmAllCardsSheetHtml();
+  return false;
+}
 function _gmAllCardsSheetHtml(){
   const p=_gmData, members=p?_gmMembers(p):[];
   const curUid=String(_cardOwnerUid||''), curCid=String(_cardViewId||''), curName=String(_cardViewName||'');
   _gmSheetCards=[];
   if(!members.length) return '<div class="card-sheet-empty">还没有玩家把你设为 GM（群里发 /gm @你）</div>';
-  return members.map(function(uid){
+  const pins=_loadGmPins(), flat=[];
+  members.forEach(function(uid){
     const u=(p.users||{})[uid]||{};
     let cards=(u.cards||[]).filter(function(c){return c&&(c.id||c.name);});
     if(!cards.length) cards=(_loadLocal(uid)||[]).filter(function(c){return c&&(c.id||c.name);});
-    const who=escCardText(_gmNameOf(p,uid));
-    if(!cards.length) return '<div class="card-sheet-group">'+who+'</div><div class="card-sheet-empty" style="padding:8px 0;">还没有角色卡</div>';
-    return '<div class="card-sheet-group">'+who+'</div>'+cards.map(function(c){
-      const i=_gmSheetCards.length;
+    cards.forEach(function(c){
       const nm=String(c.name||'未命名').trim()||'未命名';
-      const cid=c.id||'';
-      _gmSheetCards.push({uid:uid,cid:cid,name:nm});
-      const on=(uid===curUid&&(cid?cid===curCid:nm===curName))?' active':'';
-      return '<div class="card-sheet-item'+on+'" onclick="pickGmCardFromSheet('+i+')">'+escCardText(nm)+'</div>';
-    }).join('');
-  }).join('');
+      flat.push({uid:uid, cid:c.id||'', name:nm, pinned:!!pins[_gmPinKey(uid,c.id||'',nm)]});
+    });
+  });
+  if(!flat.length) return '<div class="card-sheet-empty">成员还没有角色卡</div>';
+  /* 置顶的排前面（组内保持原来的成员顺序），其余在后 */
+  flat.sort(function(a,b){ return (b.pinned?1:0)-(a.pinned?1:0); });
+  let html='', sepDone=false;
+  flat.forEach(function(c){
+    const i=_gmSheetCards.length;
+    _gmSheetCards.push({uid:c.uid,cid:c.cid,name:c.name});
+    if(!c.pinned&&!sepDone){                 // 第一张未置顶卡之前插分隔线
+      html+='<div class="card-sheet-sep">其他成员</div>';
+      sepDone=true;
+    }
+    const on=(c.uid===curUid&&(c.cid?c.cid===curCid:c.name===curName))?' active':'';
+    html+='<div class="card-sheet-item'+(c.pinned?' pinned':'')+on+'"'
+      +' onclick="pickGmCardFromSheet('+i+')"'
+      +' oncontextmenu="return toggleGmCardPin(event,'+i+')"'
+      +' title="右键置顶/取消置顶">'+escCardText(c.name)+'</div>';
+  });
+  return html;
 }
 function openCardListSheet(){
   const wrap=$('#card-list-sheet'), grid=$('#card-list-sheet-grid'), title=$('#card-list-sheet-title');
