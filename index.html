@@ -2955,16 +2955,32 @@ async function copyResult(){
   _syncFallback(cmd, '云端中转没连上');
 }
 
-/* ============ 卡片墙当前卡双向同步（由✓完成自动调用）============
+/* ============ 卡片墙当前卡双向同步（数值输入自动保存 / ✓完成 均可触发）============
    作用对象是当前正在看的这张卡（不是建卡结果页）：
      · bot 更新更晚 → 拉取数值，重建卡片视图；
-     · 本地更新更晚 / bot 没有 → 按 state+roll 重建指令推给 bot（老卡没有 roll 就带 kr=1，别清空 bot 的检定项）。 */
+     · 本地更新更晚 / bot 没有 → 按 state+roll 重建指令推给 bot（老卡没有 roll 就带 kr=1，别清空 bot 的检定项）。
+   silent=true 时进度/成功提示全部吞掉，只有真失败才提示，做到数值改完无感同步。 */
 let _cardViewName='', _cardViewId='';
-async function syncCardFromWall(){
+let _wallSyncBusy=false, _wallSyncQueued=null;
+async function syncCardFromWall(opts){
+  // 连续改数值会连发保存：同一时刻只跑一个同步，后来者合并成最后一次，避免互相盖时间戳
+  if(_wallSyncBusy){ _wallSyncQueued=opts||{}; return; }
+  _wallSyncBusy=true;
+  try{ await _doSyncCardFromWall(opts||{}); }
+  finally{
+    _wallSyncBusy=false;
+    const next=_wallSyncQueued; _wallSyncQueued=null;
+    if(next) void syncCardFromWall(next);
+  }
+}
+async function _doSyncCardFromWall(opts){
+  const silent=!!opts.silent, retry=Math.max(0,Number(opts.retry)||0);
+  const note=m=>{ if(!silent) toast(m); };
+  const again=()=>{ if(silent&&retry<2) setTimeout(function(){ void syncCardFromWall({silent:true,retry:retry+1}); },3000); };
   const name=_cardViewName, cid=_cardViewId;
   const uid=_cardOwner();          // GM 模式里这张卡属于成员，本地/推送都按 TA 走
-  if((!name&&!cid)||!uid){ toast('先打开一张角色卡'); return; }
-  toast('☁️ 同步中…');   // 先给个反应：下面要 await 拉 cards.json
+  if((!name&&!cid)||!uid){ note('先打开一张角色卡'); return; }
+  note('☁️ 同步中…');   // 先给个反应：下面要 await 拉 cards.json
   const list=_loadLocal(uid);
   let i=cid?list.findIndex(c=>c.id===cid):-1;
   if(i<0) i=list.findIndex(c=>c.name===name);
@@ -3012,7 +3028,7 @@ async function syncCardFromWall(){
     _cardViewName=rec.name||_cardViewName;
     _cardViewId=rec.id||_cardViewId;
     _showCardDetail(i);          // 重建视图，显示拉下来的数值
-    toast('☁️ bot 更新更晚，已拉取');
+    note('☁️ bot 更新更晚，已拉取');
     return;
   }
 
@@ -3020,7 +3036,7 @@ async function syncCardFromWall(){
   /* 老卡可能只有 frag 没有 state：空 state 推上去会把 bot 里这张卡的数值全清掉，宁可拦下 */
   const hasState=!!(rec.state&&Object.keys(rec.state).length);
   if(!hasState){
-    toast('⚠️ 这张卡还没有数值记录，先点「✎ 编辑」改一下数值再点✓完成，避免把 bot 上的数值清空');
+    toast('⚠️ 这张卡还没有数值记录，改一下数值就会自动保存同步，避免把 bot 上的数值清空');
     return;
   }
   const cmd=_cmdFromRecord(rec);
@@ -3032,7 +3048,7 @@ async function syncCardFromWall(){
   if(!hasRoll) extra.kr=1;
   const botData=_botAddPayload(cmd,ts,Object.keys(extra).length?extra:null);
   if(!botData){ _syncFallback(cmd,'指令过长（超过 4000 字节）'); return; }
-  toast('☁️ 正在同步…');
+  note('☁️ 正在同步…');
   /* 所有设备走公网 ntfy 中转；不通才把指令丢剪贴板 */
   const sent=await _sendOps(botData);
   if(sent){
@@ -3045,10 +3061,11 @@ async function syncCardFromWall(){
     // 严格：完整卡必须写入云端才算成功，失败明确报错（绝不留「云端缺卡」的半成品）
     let fullOk=false;
     try{ fullOk=await _routeFullCard(uid,rec); }catch(e){}
-    if(!fullOk){ toast('⚠️ 完整卡没写进云端，请检查网络后点「✓ 完成」重试'); return; }
-    toast(_sendToast(sent));
+    if(!fullOk){ again(); if(!silent) toast('⚠️ 完整卡没写进云端，请检查网络后再改一下数值'); return; }
+    note(_sendToast(sent));
     return;
   }
+  if(silent){ again(); return; }   // 自动保存：网络不通就静默重试，不弹绿色同步框/复制面板
   _syncFallback(cmd, '云端中转没连上');
 }
 
@@ -3701,7 +3718,8 @@ window.addEventListener('message',function(e){
   }
   _renderMyCards(_loadLocal(_tgUserId()));   // 只刷新自己的卡墙；GM 模式会自动转去渲染成员
   // 自动同步：iframe 里的数值已写回本地，直接走双向推送（拉取已由 openCardRemoteFirst 在开卡时做过）
-  try{ void syncCardFromWall(); }catch(e){}
+  // 数值输入触发的保存带 auto 标记，这里统一静默：不弹绿色同步框，只在真失败时提示
+  try{ void syncCardFromWall({silent:true}); }catch(e){}
 });
 /* 单张完整卡 HTML 单独存，key 按 uid+卡名，避免主索引过大 */
 function _cardHtmlKey(uid,name){ return 'yu7_card_html_'+uid+'_'+encodeURIComponent(name); }
@@ -4695,7 +4713,7 @@ setInterval(function(){
     contract:{title:'添加契约',list:'contracts'},
     connection:{title:'添加人脉',list:'connections'}
   };
-  var BASE_MSG='点「✎ 编辑」修改内容，点「✓ 完成」自动保存。';
+  var BASE_MSG='数值改完自动保存同步，无需点完成；点「✎ 编辑」可新增内容。';
   var esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   var numOnly=s=>{var m=String(s).match(/-?\d+(?:\.\d+)?/);return m?m[0]:'0';};
   var hash=s=>{var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -4703,7 +4721,7 @@ setInterval(function(){
     var v=numOnly(val),label=FIELD_LABELS[field]||field;
     return '<input type="number" class="num-input" inputmode="decimal" data-field="'+field+'" data-default="'+esc(v)+'" value="'+esc(v)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="width:'+Math.max(2.6,v.length+0.7)+'ch">';
   };
-  var DATA=null,OPTIONS={},SELECTED_WEAPONS=[],KEY='',inputs=[],byField={},added=[],confirmed=[],freeCustomLeft=0,freeEquipLeft=0,activeCtx=null,msgTimer=null,boundSet=new WeakSet();
+  var DATA=null,OPTIONS={},SELECTED_WEAPONS=[],KEY='',inputs=[],byField={},added=[],confirmed=[],freeCustomLeft=0,freeEquipLeft=0,activeCtx=null,msgTimer=null,autoSaveTimer=null,boundSet=new WeakSet();
 
   /* 布局改版后的老片段迁移：frag 是持久 DOM，格子顺序还是旧的，这里就地重排成新结构 */
   function normalizeCardRows(box){
@@ -4913,6 +4931,14 @@ setInterval(function(){
     }
   };
 
+  /* 数值框：输入即落到本卡 localStorage（刷新不丢），再防抖写回卡片墙。
+     只有全屏卡视图（iframe）要回写主页面；独立导出文件仍只存自身。 */
+  function onNumChange(){
+    save();
+    if(document.body.getAttribute('data-card-view')!=='1') return;
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer=setTimeout(function(){ saveCard(true); },500);
+  }
   window.initCardRuntime=function(){
     var box=document.getElementById('result-area');
     if(!box) return;
@@ -4926,8 +4952,8 @@ setInterval(function(){
     inputs.forEach(inp=>{
       if(boundSet.has(inp)) return;
       boundSet.add(inp);
-      inp.addEventListener('input',save);
-      inp.addEventListener('change',save);
+      inp.addEventListener('input',onNumChange);
+      inp.addEventListener('change',onNumChange);
     });
     added=[];confirmed=[];
     freeCustomLeft=(DATA&&DATA.freeCustomRemaining)||0;
@@ -5011,7 +5037,8 @@ setInterval(function(){
     if(next){
       msg('编辑模式：点各栏右侧「添加」即可新增');
     }else if(document.body.getAttribute('data-card-view')==='1'){
-      saveCard();   // 「完成」即保存到卡片墙（saveCard 内部会提示已保存）
+      clearTimeout(autoSaveTimer);          // 数值已由输入自动保存，这里只补一次最终写回，不重复弹提示
+      saveCard(true);
     }else{
       msg('已退出编辑');
     }
@@ -5370,8 +5397,9 @@ setInterval(function(){
       downloadHTML(html,name);msg('已下载新文件，请替换原文件');
     }
   }
-  // 保存当前角色卡：独立文件优先覆盖原文件，主页面则导出角色卡
-  function saveCard(){
+  // 保存当前角色卡：独立文件优先覆盖原文件，主页面则导出角色卡。
+  // silent=true 用于数值输入后的自动保存：不加任何提示，做到无感同步。
+  function saveCard(silent){
     save();
     // 统一模板（数据化卡片）：把当前面板写回卡片墙记录，不再生成独立文件
     if(document.body.getAttribute('data-card-view')==='1'){
@@ -5387,8 +5415,8 @@ setInterval(function(){
         if(el.tagName==='SELECT'){ [].slice.call(t.options).forEach(function(o){ o.selected=(o.value===el.value); }); }
         else { t.setAttribute('value',el.value); }
       });
-      try{ window.parent.postMessage({type:'yu7-card-save',name:payV.__name||'',frag:cloneV.innerHTML,runtime:runtimeV},'*'); }catch(e){}
-      msg('已保存到卡片墙');
+      try{ window.parent.postMessage({type:'yu7-card-save',name:payV.__name||'',frag:cloneV.innerHTML,runtime:runtimeV,auto:!!silent},'*'); }catch(e){}
+      if(!silent) msg('已保存到卡片墙');
       return;
     }
     if(document.body.getAttribute('data-card-export')==='1'){
