@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>角色卡生成器</title>
+<title>角色卡管理</title>
 <style>
 :root{--primary:#4f46e5;--bg:#f3f4f6;--card-bg:#fff;--text:#1f2937;--sub:#8b5cf6;--accent:#0ea5e9;--warn:#f59e0b;}
 *{box-sizing:border-box}
@@ -568,7 +568,7 @@ try {
     <div style="display:flex;align-items:center;justify-content:center;position:relative;margin:4px 0 4px;">
       <button id="gm-btn" onclick="toggleGmMode()" title="进入 / 退出 GM 模式" aria-label="GM 模式" style="position:absolute;left:0;top:50%;transform:translateY(-50%);border:1px solid #fcd34d;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 10px;font-size:.82rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">🎲 GM</button>
       <!-- 左右两个按钮是 absolute 定位：标题要留出两侧让位，否则长标题会压到按钮底下 -->
-      <h1 id="home-title" style="margin:0;font-size:1.35rem;padding:0 92px;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">我的角色卡</h1>
+      <h1 id="home-title" style="margin:0;font-size:1.35rem;padding:0 92px;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">角色卡管理</h1>
       <button id="edit-mode-btn" onclick="toggleEditModeCards()" style="position:absolute;right:0;top:50%;transform:translateY(-50%);border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">✎ 编辑</button>
     </div>
     <div id="my-cards-count" style="text-align:center;color:#64748b;font-size:.85rem;margin-bottom:16px;"></div>
@@ -4426,7 +4426,7 @@ async function _renderGmCards(force){
 function _applyGmModeUi(on){
   const t=$('#home-title'), b=$('#gm-btn'), e=$('#edit-mode-btn');
   // 标题只写「成员角色卡」：原来「GM 模式 · 成员角色卡」太长，会顶到左边的 🎲 GM 按钮底下
-  if(t){ t.textContent=on?'成员角色卡':'我的角色卡'; t.classList.toggle('gm-on',!!on); }
+  if(t){ t.textContent=on?'成员角色卡':'角色卡管理'; t.classList.toggle('gm-on',!!on); }
   if(b){
     // 状态靠底色区分（黄变实心），不再往文字后面加 ✓
     b.textContent='🎲 GM';
@@ -4592,7 +4592,10 @@ async function loadMyCards(){
     const r=await fetch(CARDS_JSON_URL+'?t='+Date.now(),{cache:'no-store'});
     if(!r.ok){ _cardsHint('⚠️ 云端没连上（HTTP '+r.status+'），只显示本机缓存 '+local.length+' 张 · 点此重试'); return; }
     const payload=await r.json();
-    const remote=(((payload.users||{})[uid]||{}).cards)||[];
+    if(!payload || !payload.users || typeof payload.users!=='object' || Array.isArray(payload.users)) throw new Error('无效的角色列表');
+    const remote=payload.users[uid] ? payload.users[uid].cards : [];
+    if(!Array.isArray(remote)) throw new Error('无效的角色记录');
+    if(uid!==_tgUserId()) return;
     // 墓碑要在「云端还返着这张卡」时继续生效：bot 删完到 CDN 更新之间有个窗口，
     // 按队列是否为空来判断就会在这个窗口里把卡又并回来（删了 → 刷新复活 → 过会儿又没了）
     const active=_activeDeleted(uid,remote);
@@ -4608,6 +4611,7 @@ async function loadMyCards(){
     // 被本地墓碑挡住的那几张：说清楚，并给两条出路（这是「bot 4 张、app 2 张」的典型成因）
     const blocked=remote.filter(c=>c&&active.indexOf(c.name)>=0).map(c=>c.name||'未命名');
     if(blocked.length) _cardsHiddenHint(blocked);
+    return merged.length;
   }catch(e){
     // 以前这里静默吞掉，于是「app 少卡」永远查不出原因
     _cardsHint('⚠️ 云端拉取失败（'+(e&&e.name||'error')+'），只显示本机缓存 '+local.length+' 张 · 点此重试');
@@ -4678,14 +4682,28 @@ function _restoreHidden(names){
   toast('↩️ 已恢复「'+names.join('、')+'」，正在重新对账');
   loadMyCards();
 }
-/* 启动：默认显示首页卡片墙 + 后台对账；
-   bot 的 /create 按钮带 ?create=1 时，跳过卡片墙直接进建卡流程 */
-try{ _gmMode=localStorage.getItem('yu7_gm_mode')==='1'; }catch(e){}
-if(_gmMode) _applyGmModeUi(true);
-let _autoCreate=false;
-try{ _autoCreate=new URLSearchParams(location.search).get('create')==='1'; }catch(e){}
-if(_autoCreate) startCreate(); else showHome();
-loadMyCards();
+/* 启动：先显示角色卡管理，只有首次查明确实无卡才自动进入问卷。 */
+async function openCardManager(){
+  let manage=false;
+  try{
+    const params=new URLSearchParams(location.search);
+    manage=params.get('manage')==='1'||params.get('create')==='1';
+  }catch(e){}
+  if(!manage){
+    try{ _gmMode=localStorage.getItem('yu7_gm_mode')==='1'; }catch(e){}
+    if(_gmMode) _applyGmModeUi(true);
+  }
+  showHome();
+  const uid=_tgUserId();
+  const checkEmpty=manage && uid && !_myCardsCache.length;
+  if(checkEmpty) _cardsHint('正在检查已有角色卡…');
+  const count=await loadMyCards();
+  if(checkEmpty && count===0 && uid===_tgUserId() && !_myCardsCache.length &&
+     !_gmMode && !_editMode && $('#home-view').style.display==='block'){
+    startCreate();
+  }
+}
+openCardManager();
 /* bot 新建/删除卡后：切回前台或每 30 秒静默对账，刷新即可见 */
 document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='visible' && !_editMode){
