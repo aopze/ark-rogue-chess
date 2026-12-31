@@ -420,7 +420,9 @@ body{font-family:system-ui,"Microsoft YaHei",sans-serif}
 #quiz-wrap .flat-row.active .row-tag:before{content:"✓ "}
 #quiz-wrap .row-text{font-size:14px;line-height:1.65;color:#444c67}
 .child-list{scroll-margin-top:125px}
-.child-list:not(.expanded) .flat-row:not(.active) .row-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.child-list:not(.expanded) .flat-row:not(.active):not(.row-open) .row-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row-more{align-self:flex-start;min-height:32px;border:none;background:none;color:var(--primary);font-size:12px;font-weight:650;padding:0;font-family:inherit;cursor:pointer}
+.child-list.expanded .row-more,.flat-row.active .row-more{display:none}
 .expand-all{font-size:13px}
 #nav-area,.submit-row{position:fixed;z-index:50;bottom:0;left:50%;transform:translateX(-50%);background:#fffe;width:min(100%,960px);margin:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);backdrop-filter:blur(16px);gap:10px}
 .submit-row small{width:100%;text-align:center;font-size:12px;color:#545c78}
@@ -1845,6 +1847,12 @@ function pickDomain(label){
   if(!confirmLoss(snap)) return;
   render();
 }
+/* 单条事件/经历：展开 / 收起这条的完整说明（不影响其它行；「展开全部说明」仍可一键全开） */
+function toggleRowMore(b){
+  const row=b.closest('.flat-row'); if(!row) return;
+  const open=row.classList.toggle('row-open');
+  b.textContent=open?'收起说明':'展开说明';
+}
 function pickChild(qid,label,owner){
   if(qid==='origin') answers.event=label;
   else (answers.experiences||(answers.experiences={}))[owner]=label;
@@ -1960,6 +1968,7 @@ function childList(q,parent,owner){
       onclick="pickChild('${q.id}','${e.label}','${owner}')">
       <button class="row-tag" type="button">${e.label}</button>
       <div class="row-text">${e.preview}</div>
+      <button class="row-more" type="button" onclick="event.stopPropagation();toggleRowMore(this)">展开说明</button>
     </div>`).join('');
   return section(`${q.subIcon} ${parent.label} · ${q.subName}（10 选 1）`)
     +'<button class="expand-all" type="button" onclick="const open=this.nextElementSibling.classList.toggle(\'expanded\');this.textContent=open?\'收起说明\':\'展开全部说明\'">展开全部说明</button>'
@@ -4028,7 +4037,8 @@ function _addPending(uid,op){
   try{
     const arr=_getPending(uid);
     arr.push(op);
-    localStorage.setItem(_pendingKey(uid),JSON.stringify(arr.slice(-50)));
+    // 不静默丢弃未确认操作：队列再长也全部保留，flush 时按 50 条一批分开发（bot 单条消息上限 50）
+    localStorage.setItem(_pendingKey(uid),JSON.stringify(arr));
   }catch(e){}
 }
 function _clearPending(uid){ try{ localStorage.removeItem(_pendingKey(uid)); }catch(e){} }
@@ -4039,22 +4049,34 @@ function _autoFlushOps(){
   if(!uid||!_getPending(uid).length) return;
   void _flushPendingOps();
 }
-/* 删除/改名批量推送：走公网 ntfy 中转。
-   返回 true = 云端收到并处理了（队列已清空）；false = 没连上/被拒，队列留着下次再发。 */
+/* 删除/改名批量推送：走公网 ntfy 中转，每批最多 50 条（与 bot WEBAPP_OPS_MAX 一致）。
+   返回 true = 云端收到并处理了全部批次（队列已清空）；false = 没连上/被拒，剩余队列留着下次再发。 */
+let _opsFlushing=false;
 async function _flushPendingOps(){
   const uid=_tgUserId();
-  if(!uid) return false;
-  const pending=_getPending(uid);
-  if(!pending.length) return false;
-  const sent=await _sendOps(JSON.stringify({kind:'card_ops',uid:uid,ops:pending}));
-  if(!sent) return false;                // 没送达：队列留着，别丢用户改动
-  if(sent.ack&&!sent.ack.ok){
-    toast('⚠️ 云端没接收：'+(sent.ack.err||'原因不明'));   // 被拒也是没落盘，队列留着
-    return false;
-  }
-  _clearPending(uid);
-  toast(_sendToast(sent));
-  return true;
+  if(!uid||_opsFlushing) return false;
+  if(!_getPending(uid).length) return false;
+  _opsFlushing=true;
+  try{
+    let sentAny=false, last=null;
+    while(true){
+      const pending=_getPending(uid);
+      if(!pending.length) break;
+      const batch=pending.slice(0,50);
+      const sent=await _sendOps(JSON.stringify({kind:'card_ops',uid:uid,ops:batch}));
+      if(!sent) return false;                // 没送达：队列留着，别丢用户改动
+      if(sent.ack&&!sent.ack.ok){
+        toast('⚠️ 云端没接收：'+(sent.ack.err||'原因不明'));   // 被拒也是没落盘，队列留着
+        return false;
+      }
+      const rest=_getPending(uid).slice(batch.length);   // 只移除本批；等待期间新追加的保留
+      if(rest.length) localStorage.setItem(_pendingKey(uid),JSON.stringify(rest));
+      else _clearPending(uid);
+      sentAny=true; last=sent;
+    }
+    if(sentAny&&last) toast(_sendToast(last));
+    return sentAny;
+  }finally{ _opsFlushing=false; }
 }
 /* 显示我创建的卡片墙（含末尾加号卡片） */
 let _editMode=false;
