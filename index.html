@@ -2668,6 +2668,8 @@ function _bridgeSuffix(r){
   if(r.del) parts.push('删除 '+r.del+' 张');
   if(r.ren&&r.ren.length) parts.push('改名 '+r.ren.join('、'));
   if(r.dups) parts.push('重复操作 '+r.dups+' 条已忽略');
+  if(r.used_group&&r.used_group.length) parts.push('群内值优先：'+r.used_group.map(k=>k+(r.bot_fields&&r.bot_fields[k]!==undefined?'='+r.bot_fields[k]:'')).join('、'));
+  if(r.conflict&&r.conflict.length) parts.push('字段冲突未覆盖：'+r.conflict.map(c=>c&&c.f).filter(Boolean).join('、'));
   if(r.stale&&r.stale.length) parts.push('「'+r.stale.join('、')+'」bot 里更新更晚，保留 bot 版本');
   const errs=Array.isArray(r.err)?r.err:[];
   if(errs.length) parts.push(errs[0]);
@@ -3082,6 +3084,66 @@ async function _fetchRemoteCard(name, cid, ownerUid){
   }catch(e){ return null; }
   finally{ if(timer) clearTimeout(timer); }
 }
+/* ============ 字段级合并（群内指令优先 / 两个网页冲突不覆盖） ============
+   rec._synced：上次和云端确认一致时的 state 快照（基准）。上传时只把相对它的改动
+   放进 op.chg = {字段:{o:旧值,n:新值}}，bot 按字段三方合并：
+     · 没被别处改过 → 采用网页新值；
+     · 被群内指令改过 → 群内指令优先，回执 used_group 说明哪些字段用了群内值；
+     · 被另一个网页改过 → 回执 conflict（旧值/当前值/我的值），不自动覆盖。 */
+function _cloneState(st){
+  try{ return JSON.parse(JSON.stringify(st||{})); }catch(e){ return Object.assign({},st||{}); }
+}
+function _stateDiff(base, cur){
+  const out={}, b=base||{}, c=cur||{};
+  Object.keys(c).forEach(k=>{
+    const hasB=Object.prototype.hasOwnProperty.call(b,k);
+    const bv=hasB?b[k]:null;
+    if(!hasB || String(c[k])!==String(bv)) out[k]={o:bv,n:c[k]};
+  });
+  return out;
+}
+function _applyBotFields(rec, bf){
+  if(!rec||!bf||!Object.keys(bf).length) return false;
+  rec.state=Object.assign({},rec.state||{});
+  const nums={};
+  let changed=false;
+  Object.keys(bf).forEach(k=>{
+    if(String(rec.state[k])!==String(bf[k])) changed=true;
+    rec.state[k]=bf[k];
+    const one={}; one[k]=bf[k];
+    Object.assign(nums,_stateToNums(one));
+  });
+  if(rec.frag&&Object.keys(nums).length) rec.frag=_patchFragNums(rec.frag,nums);
+  if(Object.keys(nums).length){
+    rec.runtime=Object.assign({},rec.runtime||{});
+    rec.runtime.nums=Object.assign({},rec.runtime.nums||{},nums);
+  }
+  if(bf['等级']!==undefined) rec.level=bf['等级'];
+  if(bf['信用点']!==undefined) rec.credit=bf['信用点'];
+  return changed;
+}
+function _showFieldConflict(list, onDone){
+  try{
+    const old=document.getElementById('field-conflict'); if(old) old.remove();
+    const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const rows=(list||[]).map(c=>'<div style="padding:8px 0;border-top:1px solid #e2e8f0;">'
+      +'<div style="font-weight:700;color:#0f172a;">'+esc(c.f)+'</div>'
+      +'<div style="font-size:.85rem;color:#475569;line-height:1.7;">旧值：'+esc(c.old==null?'（空）':c.old)
+      +'<br>当前值：'+esc(c.cur==null?'（空）':c.cur)
+      +'<br>我的值：'+esc(c.mine==null?'（空）':c.mine)+'</div></div>').join('');
+    const wrap=document.createElement('div');
+    wrap.id='field-conflict';
+    wrap.style.cssText='position:fixed;inset:0;z-index:30000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    wrap.innerHTML='<div style="width:100%;max-width:340px;background:#fff;border-radius:14px;padding:16px;box-sizing:border-box;max-height:80vh;overflow:auto;">'
+      +'<div style="font-weight:700;font-size:1rem;color:#b45309;margin-bottom:6px;">⚠️ 有字段被其他设备改过</div>'
+      +'<div style="font-size:.82rem;color:#64748b;margin-bottom:8px;">没有自动覆盖：已载入当前值，请核对后重新修改。</div>'
+      +rows
+      +'<button type="button" id="field-conflict-ok" style="margin-top:12px;width:100%;padding:10px;border:0;border-radius:10px;background:#1d4ed8;color:#fff;font-weight:700;">知道了，载入当前值</button></div>';
+    document.body.appendChild(wrap);
+    const btn=document.getElementById('field-conflict-ok');
+    if(btn) btn.onclick=function(){ try{wrap.remove();}catch(e){} if(onDone) onDone(); };
+  }catch(e){}
+}
 /* bot 版本更晚：数值回填表单 + 写回本地卡片（保留能力/装备等 app 独有内容） */
 function _pullFromRemote(uid, name, remote){
   const st=remote.state||{};
@@ -3098,6 +3160,8 @@ function _pullFromRemote(uid, name, remote){
   rec.roll=Object.assign({},remote.roll||rec.roll||{});
   rec.notes=remote.notes||'';
   rec.updated_at=remote.updated_at||rec.updated_at;
+  rec.rev=remote.rev||rec.rev;
+  rec._synced=_cloneState(rec.state);
   if(st['等级']!==undefined) rec.level=st['等级'];
   if(st['信用点']!==undefined) rec.credit=st['信用点'];
   if(rec.frag) rec.frag=_patchFragNums(rec.frag,nums);
@@ -3224,9 +3288,13 @@ async function _doSyncCardFromWall(opts){
     _saveLocal(uid,list);
   }
 
-  /* 2) bot 更晚 → 拉取（不推送） */
+  /* 字段级基准：只有上次确认同步过的卡才有 _synced 快照（老记录第一次仍走整卡逻辑，
+     拉/推成功后补上基准，之后的编辑按字段合并；带基准时 bot 不再按时间戳整卡拒绝） */
+  const chg = rec._synced ? _stateDiff(rec._synced, rec.state) : null;
+
+  /* 2) bot 更晚且本地没有未同步的字段改动 → 拉取（不推送） */
   const remote=await _fetchRemoteCard(rec.name||name, rec.id||cid, uid);
-  if(remote&&Math.floor(remote.updated_at||0)>localTs+1){
+  if(remote&&Math.floor(remote.updated_at||0)>localTs+1 && (!chg || !Object.keys(chg).length)){
     const st=remote.state||{};
     const nums=_stateToNums(st);
     rec.state=Object.assign({},st);
@@ -3235,6 +3303,8 @@ async function _doSyncCardFromWall(opts){
     rec.roll=Object.assign({},remote.roll||rec.roll||{});
     rec.notes=remote.notes||'';
     rec.updated_at=Math.floor(remote.updated_at||0);
+    rec.rev=remote.rev||rec.rev;
+    rec._synced=_cloneState(rec.state);
     rec.frag=_patchFragNums(rec.frag||'',nums);
     rec.runtime=Object.assign({},rec.runtime||{});
     rec.runtime.nums=Object.assign({},rec.runtime.nums||{},nums);
@@ -3265,6 +3335,8 @@ async function _doSyncCardFromWall(opts){
   const extra={};
   if(rec.id) extra.id=rec.id;        // 带 id：bot 才知道这是改名/改数值，而不是新建一张
   if(!hasRoll) extra.kr=1;
+  if(chg) extra.chg=chg;             // 字段级合并：只带相对上次同步改过的字段（含旧值）
+  if(rec.rev) extra.base_rev=rec.rev;
   const botData=_botAddPayload(cmd,ts,Object.keys(extra).length?extra:null);
   if(!botData){ _syncFallback(cmd,'指令过长（超过 4000 字节）'); return; }
   note('☁️ 正在同步…');
@@ -3272,11 +3344,30 @@ async function _doSyncCardFromWall(opts){
   const sent=await _sendOps(botData);
   if(sent){
     if(_relayRejected(sent)){ toast(_sendToast(sent)); return; }  // 被拒就别标记已同步
+    const res=(sent.ack&&sent.ack.res)||{};
+    const usedGroup=Array.isArray(res.used_group)?res.used_group:[];
+    const conflict=Array.isArray(res.conflict)?res.conflict:[];
+    let botChanged=false;
+    if(res.bot_fields&&Object.keys(res.bot_fields).length) botChanged=_applyBotFields(rec,res.bot_fields);
+    if(res.rev) rec.rev=res.rev;
     rec._local=false;
     rec.updated_at=Math.max(rec.updated_at||0,ts);
+    rec._synced=_cloneState(rec.state);   // 基准 = 合并后的最新状态
     list[i]=rec;
     _saveLocal(uid,list);
     _renderMyCards(_loadLocal(_tgUserId()));
+    if(conflict.length){
+      // 两个网页同时改同一字段：不自动覆盖，显示旧值/当前值/我的值，并载入当前值
+      toast('⚠️ 有字段被其他设备改过，已载入当前值，请核对后重新修改');
+      try{ _showCardDetail(i); }catch(e){}
+      _showFieldConflict(conflict, function(){ try{ _showCardDetail(i); }catch(e){} });
+      return;
+    }
+    if(usedGroup.length){
+      const parts=usedGroup.map(k=>k+(rec.state&&rec.state[k]!==undefined?'='+rec.state[k]:''));
+      toast('🔄 群内指令优先：'+parts.join('、'));
+    }
+    if(botChanged){ try{ _showCardDetail(i); }catch(e){} }   // 群内值回填到卡片视图
     // 严格：完整卡必须写入云端才算成功，失败明确报错（绝不留「云端缺卡」的半成品）
     let fullOk=false;
     try{ fullOk=await _routeFullCard(uid,rec); }catch(e){}
@@ -4851,6 +4942,7 @@ window._onCardCopied=function(cmd, fullHTML, payload){
   const fx=hkFixRoll(state,roll);            // 新指令本来就在生成时规范化过，这里兜住旧格式
   const st=fx.state;
   const rec={id:cid,name:name,state:st,roll:fx.roll,notes:'',created_at:(prevSame&&prevSame.created_at)||now,updated_at:now,_local:true,hasFull:!!frag,frag:frag,runtime:runtime,
+    _synced:_cloneState(st),
     level:(rt.level!==undefined&&rt.level!==null?rt.level:(st['等级']||'')),
     credit:(rt.credit!==undefined&&rt.credit!==null?rt.credit:(st['信用点']||'')),
     // 只记 id/名字这几个小字段，打开卡片时据此重建「添加」候选项池
