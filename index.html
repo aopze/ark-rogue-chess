@@ -2616,48 +2616,128 @@ function _updateCopyBtn(){
   if(warn) warn.style.display=ok?'none':'block';
   return ok;
 }
-/* ============ 同步（双向，以时间更晚的一方为准）============
-   建卡返回首页 / 全屏卡点✓完成 时自动触发：
-     1) 先存本地卡片墙（离开页面也不丢）；
-     2) 拉一次 bot 的 cards.json，看同名卡谁更新更晚：
-        · bot 更晚 → 拉取：把 bot 的数值回填到当前卡片 + 本地记录，不动 bot；
-        · 本地更晚/新建 → 推送：.char add 指令 + ts 走公网中转给 bot。
-   所有设备只有一条通路：公网 ntfy 中转（RELAY_URL）。
-   不再走 127.0.0.1 本机桥 —— 别人设备的回环地址指向自己，永远连不上；
-   也不走 Telegram sendData —— 没 chat context 会静默不投递或关掉 Mini App。
-   中转由跑 bot 的电脑轮询取回并落盘，任何人的手机/电脑打开都能用。 */
-/* ===== 完整卡上传：明文分片走 ntfy（R18 明文，topic 需保密）→ 私有仓库 =====
-   与 cards.json 分工：cards.json 只有精简数值、推 GitHub Pages；
-   完整卡（能力行 HTML/详情/人脉）经 ntfy 分片 → bot 重组 → 私有仓库 full_cards.json。
-   所有设备统一走这条公网链路，不再有本机桥分支。 */
-/* 统一入口：严格写入 —— 优先直读接口一次 POST 落库（服务端确认写进私有仓库才返回 ok）；
-   接口不可达才退回 ntfy 明文分片（慢，且只保证发出、不保证落库）。 */
-async function _routeFullCard(uid, rec){
-  if(!uid||!rec) return false;
-  const wa=window.Telegram&&window.Telegram.WebApp;
-  const initData=(wa&&wa.initData)||'';
-  if(initData){
-    try{
-      let ctl=null,timer=null;
-      if(typeof AbortController==='function'){
-        ctl=new AbortController();
-        timer=setTimeout(function(){try{ctl.abort();}catch(e){}},9000);
-      }
-      try{
-        const r=await fetch(CARD_API_BASE+'/fullcard',{
-          method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({uid:String(uid),card:rec,initData:initData}),
-          cache:'no-store', signal:ctl?ctl.signal:undefined});
-        if(r.ok){
-          const j=await r.json();
-          return !!(j&&j.ok);
-        }
-      } finally { if(timer) clearTimeout(timer); }
-    }catch(e){ /* 接口不通 → 退回 ntfy */ }
+/* ============ 角色卡同步（v3：本机 Hub 单一服务）============
+   架构：bot 进程内嵌 HTTP 服务 card_hub（127.0.0.1:18766 /yu7card-api），
+   唯一真源 trpg_state.json 里每张卡同时带 frag/runtime 等完整字段。
+   · 所有读写都走这一套 JSON 接口，initData 只放 X-Telegram-Init-Data 头，不进 URL；
+   · 本机桌面端优先 127.0.0.1（几十毫秒），连不上再切公网隧道；手机直接走公网隧道；
+   · 保存成功后服务端 version+1，本页和其他在线设备的长轮询立刻醒来刷新；
+   · GM（被 /gm 绑定的人或 config.gm_ids/admin_ids）可读写删任意用户的角色卡。 */
+const CARD_API_PUBLIC='https://ark.arkroguelike.top/yu7card-api';
+const CARD_API_LOCAL='http://127.0.0.1:18766/yu7card-api';
+let _hubWatch={version:0,started:false,stopped:false};
+let _lastCopiedRec=null;
+function _tgInitData(){
+  try{
+    const wa=window.Telegram&&window.Telegram.WebApp;
+    return (wa&&wa.initData)||'';
+  }catch(e){ return ''; }
+}
+function _hubVersion(v){ v=Number(v)||0; if(v>_hubWatch.version) _hubWatch.version=v; }
+function _hubBases(){
+  const bases=[];
+  let local=false;
+  try{
+    const p=(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.platform)||'';
+    const host=(window.location&&window.location.hostname)||'';
+    const proto=(window.location&&window.location.protocol)||'';
+    local=(p==='tdesktop'||p==='macos'||p==='web')||(!_isMobile())||/^(localhost|127\.0\.0\.1)$/.test(host)||proto==='file:';
+  }catch(e){}
+  if(local) bases.push(CARD_API_LOCAL);
+  bases.push(CARD_API_PUBLIC);
+  return bases;
+}
+async function _hubFetchJson(url, method, body, initData, timeoutMs){
+  let ctl=null,timer=null;
+  try{
+    if(typeof AbortController==='function'){
+      ctl=new AbortController();
+      timer=setTimeout(function(){try{ctl.abort();}catch(e){}},timeoutMs);
+    }
+    const headers={'X-Telegram-Init-Data':initData};
+    const opt={method:method,headers:headers,cache:'no-store',signal:ctl?ctl.signal:undefined};
+    if(body!==undefined){ headers['Content-Type']='application/json'; opt.body=JSON.stringify(body||{}); }
+    const r=await fetch(url,opt);
+    let j=null; try{ j=await r.json(); }catch(e){}
+    if(!r.ok){
+      const o=Object.assign({},j||{});
+      o.ok=0; o._http=true; o.httpStatus=r.status;
+      if(!o.err) o.err='HTTP '+r.status;
+      return o;
+    }
+    return j||{ok:0,err:'空响应'};
+  }catch(e){ return null; }
+  finally{ if(timer) clearTimeout(timer); }
+}
+/* 统一调用入口：本机优先 -> 公网兜底；本地 1.2s 超时，长轮询用长超时。
+   返回 null 表示网络/网关不通；返回对象（含 ok:0）表示服务端明确答复。 */
+async function _hubCall(method, path, body, opts){
+  opts=opts||{};
+  const initData=opts.initData!==undefined?opts.initData:_tgInitData();
+  if(!initData) return {ok:0, code:'NO_TG', err:'未在 Telegram 中打开'};
+  const bases=_hubBases();
+  const longPoll=!!opts.longPoll;
+  const timeout=opts.timeout||(longPoll?35000:9000);
+  const localTimeout=opts.localTimeout||(longPoll?26000:1200);
+  let lastErr='网络连接失败';
+  for(let i=0;i<bases.length;i++){
+    const isLocal=/^http:\/\/127\.0\.0\.1/.test(bases[i]);
+    const j=await _hubFetchJson(bases[i]+path, method, body, initData, isLocal?localTimeout:timeout);
+    if(j){
+      if(j.ok) return j;
+      const st=j.httpStatus||0;
+      if(st===401||j.code==='bad_auth') return j;
+      if(st&&st<500&&st!==404&&st!==408) return j;
+      lastErr=j.err||lastErr;
+    } else {
+      lastErr=isLocal?'本机服务连接失败':'公网连接失败';
+    }
   }
-  const r=await _pushFullCardRelay(uid,rec);
+  return {ok:0, code:'OFFLINE', err:lastErr};
+}
+function _cardWire(rec){
+  const out={};
+  ['id','name','state','roll','notes','frag','runtime','resultCards','financeCards','sysIds','weapons','freeCustom','freeEquip','level','credit','summary','created_at']
+    .forEach(function(k){ if(rec&&rec[k]!==undefined) out[k]=rec[k]; });
+  return out;
+}
+function _hydrateServerCard(c){
+  if(!c) return null;
+  const out=Object.assign({},c);
+  out._local=false;
+  out.hasFull=!!out.frag;
+  const nums=Object.assign({},(out.runtime&&out.runtime.nums)||{},_stateToNums(out.state||{}));
+  out.runtime=Object.assign({},out.runtime||{},{nums});
+  if(out.state&&out.state['等级']!==undefined) out.level=out.state['等级'];
+  if(out.state&&out.state['信用点']!==undefined) out.credit=out.state['信用点'];
+  out._synced=_cloneState(out.state||{});
+  return out;
+}
+async function _hubSaveCard(uid, rec, opts){
+  opts=opts||{};
+  if(!uid||!rec) return {ok:0,err:'参数错误'};
+  const baseRev=opts.baseRev!==undefined?opts.baseRev:(rec.rev||0);
+  const payload={uid:String(uid), card:_cardWire(rec), base_rev:Math.max(0,Math.floor(Number(baseRev)||0))};
+  const r=(await _hubCall('POST','/card',payload,opts))||{ok:0,err:'网络连接失败'};
+  if(r.version) _hubVersion(r.version);
+  if(r.card) r.card=_hydrateServerCard(r.card);
+  return r;
+}
+/* 兼容旧调用名：一次 POST 写完整卡，成功返回 true */
+async function _routeFullCard(uid, rec){
+  const r=await _hubSaveCard(uid, rec, {timeout:8000});
   return !!(r&&r.ok);
+}
+function _absorbServerCard(uid, card){
+  if(!uid||!card) return null;
+  const rec=_hydrateServerCard(card);
+  const list=_loadLocal(uid);
+  let i=rec.id?list.findIndex(function(c){return c&&c.id===rec.id;}):-1;
+  if(i<0&&rec.name) i=list.findIndex(function(c){return c&&c.name===rec.name;});
+  if(i>=0){ rec._dirty=false; list[i]=Object.assign({},list[i],rec); }
+  else { rec._dirty=false; list.push(rec); i=list.length-1; }
+  _saveLocal(uid,list);
+  return list[i];
 }
 /* 中转回执的 res 转成人话 */
 function _bridgeSuffix(r){
@@ -2675,15 +2755,6 @@ function _bridgeSuffix(r){
   if(errs.length) parts.push(errs[0]);
   return parts.length?'（'+parts.join('；')+'）':'';
 }
-/* ===== 公网中转（所有设备）= ntfy.sh =====
-   所有设备统一 POST 到一个只有本 bot 知道的长随机 topic，跑 bot 的电脑轮询取回并落盘。
-   不再有 127.0.0.1 本机桥 —— 别人设备的回环地址指向自己，永远连不上；
-   也不走 Telegram sendData —— 没 chat context 会静默不投递或关掉 Mini App。
-   写入是开放的（2026-11-23 晚去掉口令）：每个人用自己 Telegram 身份上传自己的卡，
-   谁都不需要输任何东西，新玩家第一次同步就会自动建档。
-   卡正文以明文经过公开 topic —— 用户已确认接受此风险。 */
-const RELAY_URL='https://ntfy.sh/yu7cards-4f7c1a9e2b6d8f30';
-const RELAY_ACK_URL=RELAY_URL+'-a';
 function _isMobile(){
   try{
     const wa=window.Telegram&&window.Telegram.WebApp;
@@ -2693,273 +2764,34 @@ function _isMobile(){
   }catch(e){}
   return /iPhone|iPad|iPod|Android/i.test((navigator&&navigator.userAgent)||'');
 }
-/* 发送成功返回 {id}（ntfy 给的消息 id，用来等回执）；失败返回 null */
-async function _pushToRelay(botData){
-  const uid=_cardOwner();          // 卡片归属人（GM 模式里是成员）
-  if(!uid||!window.fetch) return null;
-  let body=botData;
-  try{
-    const o=JSON.parse(botData); o.uid=uid;
-    const me=_tgUserId(); if(me&&me!==uid) o.actor=me;   // 代别人保存时带上自己，bot 侧按 GM 关系校验
-    body=JSON.stringify(o);
-  }catch(e){ return null; }
-  let ctl=null, timer=null;
-  try{
-    if(typeof AbortController==='function'){
-      ctl=new AbortController();
-      timer=setTimeout(function(){ try{ ctl.abort(); }catch(e){} },8000);
-    }
-    const r=await window.fetch(RELAY_URL,{
-      method:'POST',
-      headers:{'Content-Type':'text/plain;charset=UTF-8'},
-      body:body,
-      cache:'no-store',
-      signal:ctl?ctl.signal:undefined
-    });
-    if(!r.ok) return null;
-    let j=null;
-    try{ j=await r.json(); }catch(e){}
-    return {id:(j&&j.id)||''};
-  }catch(e){ return null; }
-  finally{ if(timer) clearTimeout(timer); }
-}
-/* ===== 完整卡分片（明文 base64，不加密，追求最低延迟）=====
-   只把 JSON 编成 base64（避免中文/emoji 按字节切片截断），切成 <=2400 的片发 ntfy。
-   注意：ntfy topic 是公开的，卡正文会以明文经过它 —— 用户已确认接受此风险。
-   协议与 bot 端 bot_fullcard_crypto 保持一致：encrypt=base64(utf8)，decrypt 反之。 */
-const FULLCARD_CHUNK=2400;
-function _fcB64ToBytes(b64){
-  const bin=atob(b64), out=new Uint8Array(bin.length);
-  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
-  return out;
-}
-function _fcBytesToB64(bytes){
-  let bin=''; for(let i=0;i<bytes.length;i++) bin+=String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-async function _fcEncrypt(obj){
-  // 纯编码，无加密：同步算法包成 async 是为了不改动调用方的 await 结构
-  return _fcBytesToB64(new TextEncoder().encode(JSON.stringify(obj)));
-}
-async function _fcDecrypt(b64){
-  return JSON.parse(new TextDecoder().decode(_fcB64ToBytes(b64)));
-}
-/* 上传完整卡：base64 编码 → 分片 → 逐片 POST ntfy。返回 {ok,n}
-   ntfy 有频率限制（实测会回 429），12 片连发很容易被拦掉中间某一片，
-   而少一片就永远收不齐 —— 表现出来就是「手机说发过了，云端却没有这张卡」。
-   所以这里逐片带重试 + 片间小停顿，宁可慢两秒也不许缺片。 */
-async function _pushFullCardRelay(uid, card){
-  if(!uid||!card) return {ok:false};
-  const sleep=function(ms){ return new Promise(function(res){ setTimeout(res,ms); }); };
-  try{
-    const b64=await _fcEncrypt(card);
-    const pieces=[];
-    for(let i=0;i<b64.length;i+=FULLCARD_CHUNK) pieces.push(b64.slice(i,i+FULLCARD_CHUNK));
-    const me=_tgUserId(), req='fc'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-    for(let i=0;i<pieces.length;i++){
-      if(i) await sleep(120);                       // 片间节流，避开 429
-      const o={kind:'fullcard',act:'put',uid:String(uid),cid:String(card.id||''),
-               n:pieces.length,i:i,data:pieces[i],req:req};
-      if(me&&me!==uid) o.gm=me;
-      const body=JSON.stringify(o);
-      let sent=false, lastErr='';
-      for(let attempt=0;attempt<3&&!sent;attempt++){
-        if(attempt) await sleep(600*attempt);       // 被限流就退一步再试
-        try{
-          const r=await fetch(RELAY_URL,{method:'POST',
-            headers:{'Content-Type':'text/plain;charset=UTF-8'},
-            body:body,cache:'no-store'});
-          if(r.ok){ sent=true; break; }
-          lastErr='第'+(i+1)+'片发送失败（HTTP '+r.status+'）';
-        }catch(e){ lastErr='第'+(i+1)+'片发送失败'; }
-      }
-      if(!sent) return {ok:false,err:lastErr};
-    }
-    return {ok:true,n:pieces.length,req:req};
-  }catch(e){ return {ok:false,err:String(e&&e.message||e)}; }
-}
-/* 完整卡直读接口：本机服务经固定域名暴露，一次 HTTPS 拿完整卡（1～2 秒）。
-   路径与游戏共用同一域名，只用 /yu7card-api/* 区分，不影响其他网站。
-   带 Telegram initData，服务端校验签名 + 本人/GM 权限。 */
-const CARD_API_BASE='https://ark.arkroguelike.top/yu7card-api';
-/* 请求完整卡：优先直读 API，失败才回退 ntfy 分片回执。返回卡片对象或 null */
-let _fcRx={};
+/* 请求单张完整卡（owner 或 GM 可读） */
 async function _requestFullCard(uid, cid){
   if(!uid||!cid) return null;
-  /* ① 直读：一次 HTTPS，服务端从本机的私有仓库取卡。 */
-  try{
-    const wa=window.Telegram&&window.Telegram.WebApp;
-    const initData=(wa&&wa.initData)||'';
-    if(initData){
-      const q=new URLSearchParams();
-      q.set('uid',String(uid)); q.set('cid',String(cid)); q.set('initData',initData);
-      let ctl=null,timer=null;
-      if(typeof AbortController==='function'){
-        ctl=new AbortController();
-        timer=setTimeout(function(){try{ctl.abort();}catch(e){}},6000);
-      }
-      try{
-        const r=await fetch(CARD_API_BASE+'/fullcard?'+q.toString(),
-          {cache:'no-store',signal:ctl?ctl.signal:undefined});
-        if(r.ok){
-          const j=await r.json();
-          if(j&&j.ok&&j.card&&j.card.frag) return j.card;   // 拿到完整卡，直接返回
-          return null;                                       // 服务端明确说没有/无权 → 不回退
-        }
-      } finally { if(timer) clearTimeout(timer); }
-    }
-  }catch(e){ /* 网络不通 → 落到下面的 ntfy 兜底 */ }
-  /* ② 兜底：ntfy 请求-回执（老通道，慢但独立） */
-  const me=_tgUserId(), req='fc'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  try{
-    const o={kind:'fullcard',act:'get',uid:String(uid),cid:String(cid),req:req};
-    if(me&&me!==uid) o.gm=me;
-    const r=await fetch(RELAY_URL,{method:'POST',
-      headers:{'Content-Type':'text/plain;charset=UTF-8'},
-      body:JSON.stringify(o),cache:'no-store'});
-    if(!r.ok) return null;
-    const posted=await r.json().catch(function(){return null;});
-    const msgId=(posted&&posted.id)||'';
-    _fcRx[req]={n:0,pieces:{},at:Date.now()};
-    const deadline=Date.now()+14000;
-    while(Date.now()<deadline){
-      await new Promise(function(res){ setTimeout(res,800); });   // 回执轮询间隔（800ms：比 relay 的 5s 轮询细，拿到就立刻换卡）
-      try{
-        const rr=await window.fetch(RELAY_ACK_URL+'/json?poll=1&since=12m',{cache:'no-store'});
-        if(!rr.ok) continue;
-        const lines=String(await rr.text()).split('\n');
-        for(let li=0;li<lines.length;li++){
-          let ev=null; try{ ev=JSON.parse(lines[li]); }catch(e){ continue; }
-          if(!ev||ev.event!=='message') continue;
-          let a=null; try{ a=JSON.parse(ev.message||''); }catch(e){ continue; }
-          if(!a) continue;
-          if(a.req===req&&typeof a.fullcard_n==='number'){
-            _fcRx[req].n=a.fullcard_n;
-            if(a.ok===0){ delete _fcRx[req]; return null; }
-          }
-          if(a.req===req&&typeof a.fullcard_i==='number'&&a.data){
-            _fcRx[req].pieces[a.fullcard_i]=a.data;
-          }
-        }
-        const st=_fcRx[req];
-        if(st&&st.n>0&&Object.keys(st.pieces).length>=st.n){
-          const parts=[];
-          for(let j=0;j<st.n;j++){ parts.push(st.pieces[j]||''); }
-          delete _fcRx[req];
-          return await _fcDecrypt(parts.join(''));
-        }
-      }catch(e){}
-    }
-    delete _fcRx[req];
-    return null;
-  }catch(e){ delete _fcRx[req]; return null; }
-}
-/* 等电脑回执：手机是单向发送，没有这张回执就没法判断电脑到底处理了没有 */
-async function _waitAck(id, ms){
-  if(!id) return null;
-  const deadline=Date.now()+ms;
-  while(Date.now()<deadline){
-    await new Promise(function(r){ setTimeout(r,1500); });
-    try{
-      const r=await window.fetch(RELAY_ACK_URL+'/json?poll=1&since=10m',{cache:'no-store'});
-      if(!r.ok) continue;
-      const txt=await r.text();
-      const lines=String(txt||'').split('\n');
-      for(let i=0;i<lines.length;i++){
-        const ln=lines[i]; if(!ln||!ln.trim()) continue;
-        let ev=null, a=null;
-        try{ ev=JSON.parse(ln); }catch(e){ continue; }
-        if(!ev||ev.event!=='message') continue;
-        try{ a=JSON.parse(ev.message||''); }catch(e){ continue; }
-        if(a&&a.msg===id) return a;
-      }
-    }catch(e){}
-  }
+  const r=await _hubCall('POST','/card/get',{uid:String(uid),cid:String(cid)},{timeout:7000});
+  if(r&&r.ok&&r.card&&r.card.frag) return _hydrateServerCard(r.card);
   return null;
 }
-/* 统一投递：所有设备一律走公网 ntfy 中转，返回 {via:'relay',ack} / null。
-   不再有 127.0.0.1 本机桥 —— 别人设备的回环地址指向自己，永远连不上。 */
+/* 旧 card_ops 队列（改名/删除）改走 Hub /ops，立即落盘并返回结果 */
 async function _sendOps(botData){
-  const pushed=await _pushToRelay(botData);
-  if(pushed) return {via:'relay',ack:await _waitAck(pushed.id,9000)};
-  return null;
+  let payload=null;
+  try{ payload=typeof botData==='string'?JSON.parse(botData):botData; }catch(e){ return null; }
+  if(!payload||payload.kind!=='card_ops'||!Array.isArray(payload.ops)) return null;
+  const uid=payload.uid||_tgUserId();
+  const r=await _hubCall('POST','/ops',{uid:String(uid),ops:payload.ops},{timeout:7000});
+  if(r&&r.version) _hubVersion(r.version);
+  if(!r) return null;
+  if(r.ok) return {via:'hub', ack:{ok:1, res:r.res||{}}};
+  return {via:'hub', ack:{ok:0, err:r.err||'云端拒绝'}};
 }
-/* 中转回执明确说「没落盘」（例如 GM 代存被拒）时，不能当成同步成功 */
 function _relayRejected(sent){
-  return !!(sent&&sent.via==='relay'&&sent.ack&&!sent.ack.ok);
+  return !!(sent&&sent.ack&&!sent.ack.ok);
 }
 function _sendToast(sent){
   if(!sent) return '';
   const a=sent.ack;
-  if(a&&a.ok) return '✅ 已同步到云端'+_bridgeSuffix(a.res||{});
+  if(a&&a.ok) return '✅ 已同步'+_bridgeSuffix(a.res||{});
   if(a&&!a.ok) return '⚠️ 云端没接收：'+(a.err||'原因不明');
-  return '☁️ 已发出，但没等到回执（确认跑 bot 的电脑开着机，再发 .char show 核对）';
-}
-/* 没送达的兜底：把 .char add 指令塞进剪贴板，用户回 bot 粘贴一条消息就能建卡/覆盖。
-   剪贴板在 Telegram WebView 里可能被拒（Write permission denied），所以：
-   复制成功 → toast；失败 → 弹一个可长按全选的面板，别让用户无处可抄。 */
-function _execCopy(cmd){
-  try{
-    const ta=document.createElement('textarea');
-    ta.value=cmd; ta.style.position='fixed'; ta.style.left='-9999px';
-    document.body.appendChild(ta); ta.focus(); ta.select();
-    const ok=document.execCommand('copy');
-    ta.remove();
-    return !!ok;
-  }catch(e){ return false; }
-}
-/* 复制彻底失败时的兜底面板：指令全文摆出来，长按全选就能复制 */
-function _showCopySheet(cmd, why){
-  try{
-    const old=document.getElementById('copy-sheet'); if(old) old.remove();
-    const wrap=document.createElement('div');
-    wrap.id='copy-sheet';
-    wrap.style.cssText='position:fixed;inset:0;z-index:40000;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;';
-    wrap.innerHTML=
-      '<div style="width:100%;background:#fff;border-radius:16px 16px 0 0;padding:14px 16px 18px;box-sizing:border-box;max-height:84vh;overflow:auto;">'
-      +'<div style="font-weight:700;font-size:1rem;color:#b91c1c;margin-bottom:8px;">⚠️ 同步没送达</div>'
-      +'<div style="font-size:.85rem;color:#475569;line-height:1.55;margin-bottom:10px;" id="copy-sheet-why"></div>'
-      +'<textarea id="copy-sheet-ta" readonly style="width:100%;height:120px;font-size:.76rem;line-height:1.45;border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-sizing:border-box;resize:none;user-select:text;-webkit-user-select:text;"></textarea>'
-      +'<div style="font-size:.8rem;color:#64748b;line-height:1.5;margin:8px 0 14px;">长按上面框里的文字 → 全选 → 复制，再回 bot 粘贴发送。这张卡的数值会立刻写进 bot。</div>'
-      +'<div style="display:flex;gap:10px;">'
-      +'<button id="copy-sheet-retry" style="flex:1;border:1px solid #6366f1;background:#eef2ff;color:#4338ca;border-radius:10px;padding:11px;font-size:.9rem;font-weight:700;font-family:inherit;">再试一次复制</button>'
-      +'<button id="copy-sheet-close" style="flex:1;border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:10px;padding:11px;font-size:.9rem;font-weight:700;font-family:inherit;">关闭</button>'
-      +'</div></div>';
-    document.body.appendChild(wrap);
-    const ta=wrap.querySelector('#copy-sheet-ta');
-    ta.value=cmd;
-    wrap.querySelector('#copy-sheet-why').textContent=why||'';
-    wrap.querySelector('#copy-sheet-close').addEventListener('click',function(){ wrap.remove(); });
-    wrap.querySelector('#copy-sheet-retry').addEventListener('click',function(){
-      ta.focus(); ta.select();
-      if(_execCopy(cmd)){ wrap.remove(); toast('✅ 已复制，回 bot 粘贴发送'); }
-      else { toast('⚠️ 还是复制不了，长按文字框手动全选'); }
-    });
-  }catch(e){
-    // 面板都画不出来就退回最原始的提示
-    try{ toast('⚠️ '+(why||'没送达')+'\n指令复制也失败了，请长按下方文字框手动全选', 15000); }catch(x){}
-  }
-}
-function _syncFallback(cmd, why){
-  const hint='\n走的是公网中转（ntfy.sh）：确认跑 bot 的电脑开着机，'
-    +'且日志里应有 [card-relay] 已启动。';
-  const okToasts=function(){
-    toast('⚠️ '+(why||'没送达')+hint+'\n指令已复制到剪贴板，回 bot 粘贴发送也能同步',15000);
-  };
-  let p=null;
-  try{
-    if(navigator.clipboard&&navigator.clipboard.writeText) p=navigator.clipboard.writeText(cmd);
-  }catch(e){ p=null; }
-  if(p&&p.then){
-    okToasts();   // 先当复制成功：立刻给反馈，别让用户干等
-    // 必须接住 rejection：WebView 会以 Write permission denied 拒绝，不接就会顶出全局红条
-    p.then(null, function(){
-      if(!_execCopy(cmd)) _showCopySheet(cmd, (why||'没送达')+hint+'\n剪贴板被系统拒绝，只能手动复制');
-    });
-    return;
-  }
-  if(_execCopy(cmd)) okToasts();
-  else _showCopySheet(cmd, (why||'没送达')+hint+'\n剪贴板不可用，只能手动复制');
+  return '☁️ 已发出，等待确认';
 }
 /* 操作 ID：随操作一起发到 bot，重复投递 / 超时重试时 bot 按 oid 去重，不重复落库 */
 function _newOpId(){
@@ -3059,30 +2891,17 @@ function _cmdFromRecord(rec){
 function _newCardId(){
   return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 }
-/* 拉 bot 上的卡（cards.json 由 bot 每次存盘时推送，是回程通道）
-   先按 id 认，老卡没有 id 才退回按名字。
-   必须带超时：GitHub Pages 偶尔很慢，没有超时就会「点了没反应」卡在这里。 */
+/* 旧调用兼容：从统一 /state 里按 id/名字找一张卡（新流程直接用 /state 或 /card/get） */
 async function _fetchRemoteCard(name, cid, ownerUid){
   const uid=ownerUid||_tgUserId(); if(!uid) return null;
   if(!name && !cid) return null;
-  let ctl=null, timer=null;
-  try{
-    if(typeof AbortController==='function'){
-      ctl=new AbortController();
-      timer=setTimeout(function(){ try{ ctl.abort(); }catch(e){} },4000);
-    }
-    const r=await fetch(CARDS_JSON_URL+'?t='+Date.now(),
-      {cache:'no-store',signal:ctl?ctl.signal:undefined});
-    if(!r.ok) return null;
-    const p=await r.json();
-    const list=(((p.users||{})[uid]||{}).cards)||[];
-    if(cid){
-      const hit=list.find(c=>c&&c.id===cid);
-      if(hit) return hit;
-    }
-    return list.find(c=>c&&c.name===name)||null;
-  }catch(e){ return null; }
-  finally{ if(timer) clearTimeout(timer); }
+  const r=await _hubCall('POST','/state',{},{timeout:6000});
+  if(!r||!r.ok) return null;
+  const list=(((r.users||{})[uid]||{}).cards)||[];
+  let hit=null;
+  if(cid) hit=list.find(function(c){return c&&c.id===cid;})||null;
+  if(!hit) hit=list.find(function(c){return c&&c.name===name;})||null;
+  return hit?_hydrateServerCard(hit):null;
 }
 /* ============ 字段级合并（群内指令优先 / 两个网页冲突不覆盖） ============
    rec._synced：上次和云端确认一致时的 state 快照（基准）。上传时只把相对它的改动
@@ -3172,6 +2991,76 @@ function _pullFromRemote(uid, name, remote){
   _renderMyCards(_loadLocal(_tgUserId()));
   return true;
 }
+/* 新建/复制角色卡：先写本地卡片墙（离线也不丢），再立刻 POST /card 落库并广播版本。
+   同步失败标 _dirty，由 flushDirtyCards 自动重试；冲突时载入云端最新版并提示。 */
+function _markCardDirty(uid, recId){
+  if(!uid||!recId) return;
+  const list=_loadLocal(uid).map(function(c){
+    return (c&&c.id===recId)?Object.assign({},c,{_dirty:true}):c;
+  });
+  _saveLocal(uid,list);
+}
+function _dirtyLocalEntries(){
+  const out=[];
+  const me=_tgUserId();
+  try{
+    for(let k=0;k<localStorage.length;k++){
+      const key=localStorage.key(k)||'';
+      if(key.indexOf('yu7_cards_')!==0) continue;
+      const uid=key.slice('yu7_cards_'.length);
+      if(!uid||uid==='guest') continue;
+      if(uid!==me && !_isGmUser()) continue;
+      const list=_loadLocal(uid);
+      list.forEach(function(c){ if(c&&c._dirty) out.push({uid:uid,card:c}); });
+    }
+  }catch(e){}
+  return out;
+}
+function _isGmUser(){
+  try{ return !!(window._gmIsGm || (_gmData&&_gmData.is_gm)); }catch(e){ return false; }
+}
+let _dirtyRetryTimer=null;
+function _scheduleDirtyRetry(){
+  if(_dirtyRetryTimer) return;
+  _dirtyRetryTimer=setTimeout(function(){ _dirtyRetryTimer=null; void flushDirtyCards(); },5000);
+}
+let _dirtyFlushing=false;
+async function flushDirtyCards(){
+  if(_dirtyFlushing) return;
+  _dirtyFlushing=true;
+  try{
+    const items=_dirtyLocalEntries();
+    for(let i=0;i<items.length;i++){
+      const uid=items[i].uid, rec=items[i].card;
+      const r=await _hubSaveCard(uid, rec, {baseRev:rec.rev||0, timeout:8000});
+      if(r&&r.ok&&r.card){
+        _absorbServerCard(uid, r.card);
+        if(uid===_tgUserId()) _renderMyCards(_loadLocal(uid));
+        else _refreshGmIfOpen();
+        toast('✅ 已同步');
+      } else if(r&&r.conflict){
+        if(r.card){
+          _absorbServerCard(uid, r.card);
+          if(uid===_tgUserId()) _renderMyCards(_loadLocal(uid));
+          else _refreshGmIfOpen();
+          toast('⚠️ 云端已有更新版本，已载入最新版本，请核对后再修改');
+        } else {
+          const list=_loadLocal(uid).filter(function(c){return !(c&&c.id===rec.id);});
+          _saveLocal(uid,list);
+          if(uid===_tgUserId()) _renderMyCards(list);
+          else _refreshGmIfOpen();
+          toast('⚠️ 这张卡已在云端被删除');
+        }
+      } else if(r&&(r.code==='OFFLINE'||r.code==='NO_TG')){
+        _scheduleDirtyRetry();
+        break;
+      } else {
+        // 服务端明确拒绝（如重名/参数错），保留本地并停止自动重试，避免刷屏
+        toast('⚠️ 云端没接收：'+((r&&r.err)||'原因不明'));
+      }
+    }
+  } finally { _dirtyFlushing=false; }
+}
 async function copyResult(){
   syncEdits();
   if(!_currentCardName()){
@@ -3183,59 +3072,52 @@ async function copyResult(){
   window._cardName=_currentCardName();
   const name=_currentCardName();
   const uid=_tgUserId();
-  toast('☁️ 同步中…');   // 先给个反应：后面要 await 拉 cards.json，别让用户觉得点了没动
-  /* 记住同步前本地这张卡的时间戳/id：刚存完本地会变成 now，必须用旧值比较 */
-  let prevTs=0, prevId='';
-  try{
-    const prev=uid?_loadLocal(uid).find(c=>c.name===name):null;
-    prevTs=prev?Math.floor(prev.updated_at||0):0;
-    prevId=(prev&&prev.id)||'';
-  }catch(e){}
-
   const cmd=buildHKTRPGCommand();
-  /* 1) 先存本地（生成完整独立角色卡，进本地卡片墙） */
   let fullHTML='', payload=null;
   try{ fullHTML=buildStandaloneCardHTML(); payload=buildCardPayload(); }catch(e){}
   if(!fullHTML||!payload){toast('无法生成完整角色卡，已保留草稿');return;}
+  toast('☁️ 正在保存…');
+  _lastCopiedRec=null;
   let saved=false;
   try{ saved=window._onCardCopied(cmd, fullHTML, payload); }catch(e){}
   if(saved===false){ toast('本地保存失败，请检查存储空间'); return; }
+  const rec=_lastCopiedRec;
   if(inQuiz){
     inQuiz=false;
     try{localStorage.removeItem(draftKey());}catch{}
     showHome();scrollTo(0,0);
   }
-  /* 指令静默存入剪贴板兜底：浏览器直开或下面发送失败时，手动粘贴给 bot 也能建卡 */
-  try{
-    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(cmd).catch(()=>{});
-  }catch(e){}
-
-  /* 2) 比对 bot 版本：bot 更晚就拉回来，不覆盖 bot */
-  let myId=prevId;
-  try{
-    const mine=uid?(_loadLocal(uid)||[]).find(c=>c.name===name):null;
-    if(mine&&mine.id) myId=mine.id;
-  }catch(e){}
-  const remote=uid?await _fetchRemoteCard(name,myId):null;
-  if(remote&&Math.floor(remote.updated_at||0)>prevTs+1){
-    _pullFromRemote(uid,name,remote);
-    toast('☁️ 云端的卡更新更晚，已拉取到本地');
+  if(!uid){
+    toast('已保存到本机（未在 Telegram 中打开，未同步云端）');
     return;
   }
-
-  /* 3) 本地更晚 / bot 没有 → 推给 bot（带 id，bot 才能认出是同一张卡） */
-  const nowSec=Math.floor(Date.now()/1000);
-  const myTs=Math.max(nowSec,(prevTs||0)+1);
-  const botData=_botAddPayload(cmd,myTs,myId?{id:myId}:null);
-  if(!botData){ _syncFallback(cmd,'指令过长（超过 4000 字节）'); return; }
-  toast('☁️ 已保存，正在同步…');
-  /* 所有设备走公网 ntfy 中转；不通才把指令丢剪贴板 */
-  const sent=await _sendOps(botData);
-  if(sent){
-    if(_relayRejected(sent)){ toast(_sendToast(sent)); return; }  // 云端明确拒收：别报成功
-    toast(_sendToast(sent)); return;
+  if(!rec){ toast('⚠️ 本地卡片记录异常，请重新打开卡片墙保存'); return; }
+  if(!rec.id) rec.id=_newCardId();
+  const res=await _hubSaveCard(uid, rec, {baseRev:rec.rev||0, timeout:8000});
+  if(res&&res.ok&&res.card){
+    _absorbServerCard(uid, res.card);
+    _renderMyCards(_loadLocal(uid));
+    _refreshGmIfOpen();
+    toast('✅ 已同步');
+    return;
   }
-  _syncFallback(cmd, '云端中转没连上');
+  if(res&&res.conflict){
+    if(res.card){
+      _absorbServerCard(uid, res.card);
+      _renderMyCards(_loadLocal(uid));
+      toast('⚠️ 云端已有更新版本，已载入最新版本，请核对后再修改');
+    } else {
+      toast('⚠️ 这张卡已在云端被删除');
+    }
+    return;
+  }
+  if(res&&res.code==='NO_TG'){
+    toast('已保存到本机（未在 Telegram 中打开，未同步云端）');
+    return;
+  }
+  _markCardDirty(uid, rec.id);
+  _scheduleDirtyRetry();
+  toast('⚠️ 已保存到本机，云端同步失败：'+((res&&res.err)||'网络异常')+'（稍后自动重试）', 5000);
 }
 
 /* ============ 卡片墙当前卡双向同步（数值输入自动保存 / ✓完成 均可触发）============
@@ -3256,6 +3138,9 @@ async function syncCardFromWall(opts){
     if(next) void syncCardFromWall(next);
   }
 }
+/* 单张卡自动保存同步（v3）：读 iframe 数值 → 合并进本地记录 → 一次 POST /card。
+   服务端 rev 校验防普通用户覆盖别人更新；GM 修改任意成员卡直接生效；
+   成功/冲突都更新本机缓存并刷新卡片墙，失败标 _dirty 自动重试。 */
 async function _doSyncCardFromWall(opts){
   const silent=!!opts.silent, retry=Math.max(0,Number(opts.retry)||0);
   const note=m=>{ if(!silent) toast(m); };
@@ -3263,15 +3148,13 @@ async function _doSyncCardFromWall(opts){
   const name=_cardViewName, cid=_cardViewId;
   const uid=_cardOwner();          // GM 模式里这张卡属于成员，本地/推送都按 TA 走
   if((!name&&!cid)||!uid){ note('先打开一张角色卡'); return; }
-  note('☁️ 同步中…');   // 先给个反应：下面要 await 拉 cards.json
   const list=_loadLocal(uid);
-  let i=cid?list.findIndex(c=>c.id===cid):-1;
-  if(i<0) i=list.findIndex(c=>c.name===name);
-  if(i<0){ toast('⚠️ 找不到这张卡的本地记录，请关掉重开卡片墙'); return; }
+  let i=cid?list.findIndex(c=>c&&c.id===cid):-1;
+  if(i<0) i=list.findIndex(c=>c&&c.name===name);
+  if(i<0){ if(!silent) toast('⚠️ 找不到这张卡的本地记录，请关掉重开卡片墙'); return; }
   const rec=list[i];
-  const localTs=Math.floor(rec.updated_at||0);
 
-  /* 1) 卡片视图里改过的数值先落到记录（不动 updated_at，否则没法判断谁更晚） */
+  /* 1) 卡片视图里改过的数值先落到记录 */
   let frameNums={};
   try{
     const f=_cardFrame();
@@ -3285,98 +3168,55 @@ async function _doSyncCardFromWall(opts){
     rec.runtime.nums=Object.assign({},rec.runtime.nums||{},frameNums);
     if(rec.state['等级']!==undefined) rec.level=rec.state['等级'];
     if(rec.state['信用点']!==undefined) rec.credit=rec.state['信用点'];
-    _saveLocal(uid,list);
   }
+  if(_cardViewName) rec.name=_cardViewName;
+  if(_cardViewId && !rec.id) rec.id=_cardViewId;
+  if(!rec.id) rec.id=_newCardId();
 
-  /* 字段级基准：只有上次确认同步过的卡才有 _synced 快照（老记录第一次仍走整卡逻辑，
-     拉/推成功后补上基准，之后的编辑按字段合并；带基准时 bot 不再按时间戳整卡拒绝） */
-  const chg = rec._synced ? _stateDiff(rec._synced, rec.state) : null;
-
-  /* 2) bot 更晚且本地没有未同步的字段改动 → 拉取（不推送） */
-  const remote=await _fetchRemoteCard(rec.name||name, rec.id||cid, uid);
-  if(remote&&Math.floor(remote.updated_at||0)>localTs+1 && (!chg || !Object.keys(chg).length)){
-    const st=remote.state||{};
-    const nums=_stateToNums(st);
-    rec.state=Object.assign({},st);
-    rec.id=remote.id||rec.id;
-    if(remote.name) rec.name=remote.name;   // bot 改过名，本地跟着改
-    rec.roll=Object.assign({},remote.roll||rec.roll||{});
-    rec.notes=remote.notes||'';
-    rec.updated_at=Math.floor(remote.updated_at||0);
-    rec.rev=remote.rev||rec.rev;
-    rec._synced=_cloneState(rec.state);
-    rec.frag=_patchFragNums(rec.frag||'',nums);
-    rec.runtime=Object.assign({},rec.runtime||{});
-    rec.runtime.nums=Object.assign({},rec.runtime.nums||{},nums);
-    if(st['等级']!==undefined) rec.level=st['等级'];
-    if(st['信用点']!==undefined) rec.credit=st['信用点'];
-    rec._local=false;
-    list[i]=rec;
-    _saveLocal(uid,list);
-    _renderMyCards(_loadLocal(_tgUserId()));   // 只刷新自己的卡墙，别把别人的卡渲染上去
-    _cardViewName=rec.name||_cardViewName;
-    _cardViewId=rec.id||_cardViewId;
-    _showCardDetail(i);          // 重建视图，显示拉下来的数值
-    note('☁️ bot 更新更晚，已拉取');
-    return;
-  }
-
-  /* 3) 本地更晚 / bot 没有 → 推送 */
-  /* 老卡可能只有 frag 没有 state：空 state 推上去会把 bot 里这张卡的数值全清掉，宁可拦下 */
+  /* 2) 老卡可能只有 frag 没有 state：空 state 推上去会把云端数值全清掉，宁可拦下 */
   const hasState=!!(rec.state&&Object.keys(rec.state).length);
   if(!hasState){
-    toast('⚠️ 这张卡还没有数值记录，改一下数值就会自动保存同步，避免把 bot 上的数值清空');
+    if(!silent) toast('⚠️ 这张卡还没有数值记录，改一下数值就会自动保存同步，避免把数值清空');
     return;
   }
-  const cmd=_cmdFromRecord(rec);
-  const nowSec=Math.floor(Date.now()/1000);
-  const ts=Math.max(nowSec,localTs+1);
-  const hasRoll=!!(rec.roll&&Object.keys(rec.roll).length);
-  const extra={};
-  if(rec.id) extra.id=rec.id;        // 带 id：bot 才知道这是改名/改数值，而不是新建一张
-  if(!hasRoll) extra.kr=1;
-  if(chg) extra.chg=chg;             // 字段级合并：只带相对上次同步改过的字段（含旧值）
-  if(rec.rev) extra.base_rev=rec.rev;
-  const botData=_botAddPayload(cmd,ts,Object.keys(extra).length?extra:null);
-  if(!botData){ _syncFallback(cmd,'指令过长（超过 4000 字节）'); return; }
-  note('☁️ 正在同步…');
-  /* 所有设备走公网 ntfy 中转；不通才把指令丢剪贴板 */
-  const sent=await _sendOps(botData);
-  if(sent){
-    if(_relayRejected(sent)){ toast(_sendToast(sent)); return; }  // 被拒就别标记已同步
-    const res=(sent.ack&&sent.ack.res)||{};
-    const usedGroup=Array.isArray(res.used_group)?res.used_group:[];
-    const conflict=Array.isArray(res.conflict)?res.conflict:[];
-    let botChanged=false;
-    if(res.bot_fields&&Object.keys(res.bot_fields).length) botChanged=_applyBotFields(rec,res.bot_fields);
-    if(res.rev) rec.rev=res.rev;
-    rec._local=false;
-    rec.updated_at=Math.max(rec.updated_at||0,ts);
-    rec._synced=_cloneState(rec.state);   // 基准 = 合并后的最新状态
-    list[i]=rec;
-    _saveLocal(uid,list);
-    _renderMyCards(_loadLocal(_tgUserId()));
-    if(conflict.length){
-      // 两个网页同时改同一字段：不自动覆盖，显示旧值/当前值/我的值，并载入当前值
-      toast('⚠️ 有字段被其他设备改过，已载入当前值，请核对后重新修改');
-      try{ _showCardDetail(i); }catch(e){}
-      _showFieldConflict(conflict, function(){ try{ _showCardDetail(i); }catch(e){} });
-      return;
-    }
-    if(usedGroup.length){
-      const parts=usedGroup.map(k=>k+(rec.state&&rec.state[k]!==undefined?'='+rec.state[k]:''));
-      toast('🔄 群内指令优先：'+parts.join('、'));
-    }
-    if(botChanged){ try{ _showCardDetail(i); }catch(e){} }   // 群内值回填到卡片视图
-    // 严格：完整卡必须写入云端才算成功，失败明确报错（绝不留「云端缺卡」的半成品）
-    let fullOk=false;
-    try{ fullOk=await _routeFullCard(uid,rec); }catch(e){}
-    if(!fullOk){ again(); if(!silent) toast('⚠️ 完整卡没写进云端，请检查网络后再改一下数值'); return; }
-    note(_sendToast(sent));
+  list[i]=rec;
+  _saveLocal(uid,list);
+  note('☁️ 同步中…');
+
+  /* 3) 一次 POST 落库（服务端本地落盘 + version+1 广播长轮询） */
+  const res=await _hubSaveCard(uid, rec, {baseRev:rec.rev||0, timeout:8000});
+  if(res&&res.ok&&res.card){
+    _absorbServerCard(uid, res.card);
+    _cardViewName=res.card.name||_cardViewName;
+    _cardViewId=res.card.id||_cardViewId;
+    if(uid===_tgUserId()) _renderMyCards(_loadLocal(_tgUserId()));
+    else _refreshGmIfOpen();
+    note('✅ 已同步');
     return;
   }
-  if(silent){ again(); return; }   // 自动保存：网络不通就静默重试，不弹绿色同步框/复制面板
-  _syncFallback(cmd, '云端中转没连上');
+  if(res&&res.conflict){
+    if(res.card){
+      _absorbServerCard(uid, res.card);
+      const nl=_loadLocal(uid);
+      const ni=nl.findIndex(function(c){return c&&c.id===res.card.id;});
+      _cardViewName=res.card.name||_cardViewName;
+      _cardViewId=res.card.id||_cardViewId;
+      if(uid===_tgUserId()) _renderMyCards(nl);
+      else _refreshGmIfOpen();
+      try{ if(ni>=0) _showCardDetail(ni, uid, nl); }catch(e){}
+      toast('⚠️ 云端已更新，已载入最新版本，请核对后再修改');
+    } else {
+      toast('⚠️ 这张卡已在云端被删除');
+    }
+    return;
+  }
+  /* 4) 失败：保留本地并标 dirty，自动重试 */
+  rec._dirty=true;
+  list[i]=rec;
+  _saveLocal(uid,list);
+  _scheduleDirtyRetry();
+  if(silent){ again(); return; }
+  toast('⚠️ 同步失败：'+((res&&res.err)||'网络异常')+'（已保存到本机，稍后自动重试）', 5000);
 }
 
 /* ============ HKTRPG Bot 角色卡指令生成 ============ */
@@ -3877,8 +3717,7 @@ async function saveEditsToFile(){
   toast('已下载修改版，请替换原文件');
 }
 
-/* ============ 我创建过的角色卡（本地即时缓存 + GitHub 对账）============ */
-const CARDS_JSON_URL='https://aopze.github.io/ark-rogue-chess/cards.json';
+/* ============ 我创建过的角色卡（本地即时缓存 + Hub 实时同步）============ */
 let _myCardsCache=[];
 function _tgUserId(){
   try{
@@ -4024,7 +3863,7 @@ window.addEventListener('message',function(e){
     _cardViewName=d.name;
     _addDeleted(uid,renamedFrom);   // 旧名立墓碑，防止对账把旧名那张又加回来
     _dropDeleted(uid,d.name);       // 新名若有旧墓碑要撤掉，否则这张卡会被自己挡成「已删除」
-    if(viewId) _addPending(uid,{a:'ren',id:viewId,old:renamedFrom,new:d.name});
+    // 改名随本次 /card 保存一起提交（同一 id 改 name），无需旧 pending 队列
   }
   _renderMyCards(_loadLocal(_tgUserId()));   // 只刷新自己的卡墙；GM 模式会自动转去渲染成员
   // 自动同步：iframe 里的数值已写回本地，直接走双向推送（拉取已由 openCardRemoteFirst 在开卡时做过）
@@ -4604,32 +4443,41 @@ function askDeleteCard(i){
   $('#card-action-modal').classList.add('show');
 }
 function closeCardAction(){ $('#card-action-modal').classList.remove('show'); }
-function confirmCardAction(){
-  const uid=_tgUserId(), idx=_cardAction.idx, mode=_cardAction.mode;
+async function confirmCardAction(){
+  const me=_tgUserId(), mode=_cardAction.mode;
   const c=_cardAction.card;
-  if(!uid||!c) return closeCardAction();
+  if(!me||!c) return closeCardAction();
+  const uid=(_gmMode&&_cardOwnerUid)?_cardOwnerUid:me;
   const oldName=c.name||'未命名';
   const cid=c.id||'';
   const cards=_loadLocal(uid);
   if(mode==='delete'){
-    const target=cid?cards.find(x=>x.id===cid):cards.find(x=>x.name===oldName);
-    if(!target){ toast('角色已变化，请刷新后重试');return closeCardAction(); }
-    const next=cards.filter(x=>cid?x.id!==cid:x.name!==oldName);
-    if(!_saveLocal(uid,next)){ toast('删除失败，请检查本机存储');return; }
+    const target=cid?cards.find(x=>x&&x.id===cid):cards.find(x=>x&&x.name===oldName);
+    if(!target){ closeCardAction(); toast('角色已变化，请刷新后重试'); return; }
+    const next=cards.filter(x=>cid?(!x||x.id!==cid):(!x||x.name!==oldName));
+    if(!_saveLocal(uid,next)){ closeCardAction(); toast('删除失败，请检查本机存储'); return; }
     if(target.hasFull) _delCardHtml(uid,oldName);
-    _addDeleted(uid,oldName);
-    _addPending(uid,{a:'del',id:cid,name:oldName});   // 排队同步给 bot（带 id，改名后也能删对）
-    _renderMyCards(next);
-    toast('🗑 已删除「'+oldName+'」');
-    _autoFlushOps();   // 删除即自动同步，不再等手动点「待同步」
+    if(uid===me) _renderMyCards(next); else _refreshGmIfOpen();
+    closeCardAction();
+    toast('🗑 正在删除「'+oldName+'」…');
+    const r=await _hubCall('POST','/ops',{uid:String(uid),ops:[{a:'del',id:cid,name:oldName}]},{timeout:8000});
+    if(r&&r.version) _hubVersion(r.version);
+    if(r&&r.ok&&r.res&&Number(r.res.del)>0){
+      toast('🗑 已删除「'+oldName+'」');
+      if(uid===me) await loadMyCards(); else _refreshGmIfOpen();
+    } else {
+      _saveLocal(uid,cards);
+      if(uid===me) _renderMyCards(cards); else _refreshGmIfOpen();
+      toast('⚠️ 删除失败：'+((r&&r.err)||'网络异常')+'（已恢复本机显示）', 5000);
+    }
+    return;
   }
   closeCardAction();
 }
 /* 首页 / 开始创建 切换 */
 /* ===== GM 关系 / GM 模式 =====
-   数据来自 bot 推到 GitHub 的 cards.json（version 2 起多带三样）：
-     names  {uid:'@用户名'}     active  bot 里 .char use 选中的那张卡 id     gm  {玩家 uid: GM uid}
-   GM 模式：首页从「我的卡」换成「把自己设为 GM 的那些人，每人当前使用的那 1 张卡」，只读。 */
+   数据来自 card_hub /state：GM（被任意玩家 /gm 绑定的人或 config.gm_ids/admin_ids）
+   能看到所有用户的全部完整卡，并在 GM 模式里直接点开修改/保存/删除，立即同步。 */
 let _gmMode=false, _gmData=null, _gmDataAt=0, _gmLoading=null;
 /* GM 模式里可点开的成员卡：{uid, rec}，rec 与卡片墙记录同结构，便于直接丢给 _showCardDetail */
 let _gmCardsCache=[];
@@ -4649,36 +4497,29 @@ function _activeCardOf(u){
 }
 function _gmMembers(p){
   const me=String(_tgUserId()||'');
-  if(!p||!me) return [];
-  const gm=p.gm||{};
-  return Object.keys(gm).filter(k=>String(gm[k])===me);
+  if(!p||!p.is_gm||!me) return [];
+  // Hub /state 对 GM 返回所有用户的全部卡片；列出除自己以外的所有用户
+  return Object.keys(p.users||{}).filter(function(uid){ return String(uid)!==me; });
 }
-/* 拉 cards.json（和「同步」用同一个文件），15 秒内复用，避免首页反复渲染时连打 */
+/* 拉统一 /state（GM 拿到所有用户+全部完整卡），15 秒内复用；任何保存/长轮询变更会清缓存强制刷新 */
 function _fetchGmPayload(force){
   const now=Date.now();
   if(!force&&_gmData&&now-_gmDataAt<GM_DATA_TTL) return Promise.resolve(_gmData);
   if(_gmLoading) return _gmLoading;
   _gmLoading=(async function(){
-    let ctl=null,timer=null;
     try{
-      if(typeof AbortController==='function'){
-        ctl=new AbortController();
-        timer=setTimeout(function(){ try{ ctl.abort(); }catch(e){} },6000);
-      }
-      const r=await fetch(CARDS_JSON_URL+'?t='+Date.now(),
-        {cache:'no-store',signal:ctl?ctl.signal:undefined});
-      if(!r.ok) return null;
-      const p=await r.json();
-      _gmData=p; _gmDataAt=Date.now();
-      return p;
+      const r=await _hubCall('POST','/state',{},{timeout:7000});
+      if(r&&r.version) _hubVersion(r.version);
+      if(!r||!r.ok) return null;
+      window._gmIsGm=!!r.is_gm;
+      _gmData=r; _gmDataAt=Date.now();
+      return r;
     }catch(e){ return null; }
-    finally{ if(timer) clearTimeout(timer); _gmLoading=null; }
+    finally{ _gmLoading=null; }
   })();
   return _gmLoading;
 }
-function _gmCardHtml(p,uid,idx){
-  const u=(p.users||{})[uid]||{};
-  const c=_activeCardOf(u);
+function _gmCardHtml(p,uid,c,idx){
   const who='<div class="gm-card-who">'+escCardText(_gmNameOf(p,uid))+'</div>';
   if(!c) return '<div class="gm-card dim">'+who+'<div class="gm-card-none">还没有角色卡</div><div></div></div>';
   const st=c.state||{};
@@ -4703,28 +4544,42 @@ async function _renderGmCards(force){
   if(!_gmMode) return;                       // 拉的过程中退出了 GM 模式，别覆盖
   if(!p){
     cnt.textContent='';
-    grid.innerHTML='<div style="grid-column:1/-1;text-align:center;color:#b45309;font-size:.8rem;line-height:1.6;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;cursor:pointer;" onclick="_renderGmCards(true)">⚠️ 拉不到云端角色卡（cards.json）<br>点这里重试</div>';
+    grid.innerHTML='<div style="grid-column:1/-1;text-align:center;color:#b45309;font-size:.8rem;line-height:1.6;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;cursor:pointer;" onclick="_renderGmCards(true)">⚠️ 拉不到云端角色卡（Hub）<br>点这里重试</div>';
+    return;
+  }
+  if(!p.is_gm){
+    _gmCardsCache=[];
+    cnt.textContent='';
+    grid.innerHTML='<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:.85rem;line-height:1.7;padding:16px 0;">只有 GM 可以查看和修改其他用户的角色卡<br>请玩家在群里发 /gm @你</div>';
     return;
   }
   const members=_gmMembers(p);
-  cnt.textContent=members.length
-    ? '共 '+members.length+' 名成员 · 显示各自当前使用的角色卡'
-    : '还没有玩家把你设为 GM（群里发 /gm @你）';
   _gmCardsCache=[];
-  grid.innerHTML=members.length
-    ? members.map(function(uid){
-        const c=_activeCardOf((p.users||{})[uid]||{});
-        if(!c) return _gmCardHtml(p,uid);           // 没卡：灰色占位，不可点
-        const st=c.state||{};
-        _gmCardsCache.push({uid:uid, rec:{
-          id:c.id||'', name:c.name||'', state:st,
-          roll:c.roll||{}, notes:c.notes||'',
-          updated_at:c.updated_at||0,
-          level:st['等级'], credit:st['信用点'], _local:false
-        }});
-        return _gmCardHtml(p,uid,_gmCardsCache.length-1);
-      }).join('')
-    : '<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:.85rem;padding:16px 0;">没有可显示的成员</div>';
+  let totalCards=0;
+  const htmls=[];
+  members.forEach(function(uid){
+    const cards=(((p.users||{})[uid]||{}).cards)||[];
+    if(!cards.length){ htmls.push(_gmCardHtml(p,uid,null,-1)); return; }
+    cards.forEach(function(c){
+      const rec=_hydrateServerCard(c);
+      _gmCardsCache.push({uid:uid, rec:rec});
+      htmls.push(_gmCardHtml(p,uid,rec,_gmCardsCache.length-1));
+      totalCards++;
+    });
+  });
+  cnt.textContent=members.length
+    ? '共 '+members.length+' 名成员 · '+totalCards+' 张角色卡（点开可查看/修改，保存后立刻同步）'
+    : '还没有可管理的成员角色卡';
+  grid.innerHTML=htmls.length
+    ? htmls.join('')
+    : '<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:.85rem;padding:16px 0;">还没有可显示的成员</div>';
+}
+function _refreshGmIfOpen(){
+  try{
+    if(!_gmMode) return;
+    _gmData=null; _gmDataAt=0;
+    if(typeof _renderGmCards==='function') void _renderGmCards(true);
+  }catch(e){}
 }
 function _applyGmModeUi(on){
   const t=$('#home-title'), b=$('#gm-btn'), e=$('#edit-mode-btn');
@@ -4745,6 +4600,7 @@ function toggleGmMode(){
   _gmMode=!_gmMode;
   try{ localStorage.setItem('yu7_gm_mode',_gmMode?'1':'0'); }catch(e){}
   _editMode=false;   // 先退出编辑态，免得在 GM 模式里误删
+  _gmData=null; _gmDataAt=0;
   _applyGmModeUi(_gmMode);
   showHome();
   toast(_gmMode?'🎲 已进入 GM 模式':'🏠 已退出 GM 模式');
@@ -4959,10 +4815,8 @@ window._onCardCopied=function(cmd, fullHTML, payload){
   }
   local.unshift(rec);
   if(!_saveLocal(uid,local)) return false;
+  _lastCopiedRec=rec;
   _renderMyCards(local);
-  /* 完整卡外发：所有设备走 ntfy 明文分片 → bot → 私有仓库。
-     fire-and-forget，失败不影响建卡主流程。 */
-  try{ _routeFullCard(uid,rec); }catch(e){}
   return true;
 };
 /* 本地缓存 + 云端列表 → 卡片墙用的最终列表（纯函数，方便单测）
@@ -5005,41 +4859,84 @@ function _mergeCards(local, remote, deleted){
   });
   return Object.values(map).sort((a,b)=>(b.updated_at||0)-(a.updated_at||0));
 }
+/* 登录/刷新：先渲染本机缓存，再拉 Hub /state（唯一真源）覆盖。
+   服务端卡片完整（frag/runtime/state），普通用户只拿自己的；GM 在 GM 模式另拉全部。
+   本机 _dirty 的未同步卡保留在列表里等待自动重试。 */
 async function loadMyCards(){
   const uid=_tgUserId();
-  if(!uid) return;  // 浏览器直接打开、无 Telegram 身份时不显示
-  _migrateCardsToData(uid);   // 旧独立 HTML → frag 数据（只跑一次，跑完删大文件）
-  // 1) 先渲染本地缓存：复制过的卡立刻可见
+  if(!uid) return;
+  _migrateCardsToData(uid);
   const local=_loadLocal(uid);
   _renderMyCards(local);
-  // 2) 后台 fetch GitHub 对账
-  try{
-    const r=await fetch(CARDS_JSON_URL+'?t='+Date.now(),{cache:'no-store'});
-    if(!r.ok){ _cardsHint('⚠️ 云端没连上（HTTP '+r.status+'），只显示本机缓存 '+local.length+' 张 · 点此重试'); return; }
-    const payload=await r.json();
-    if(!payload || !payload.users || typeof payload.users!=='object' || Array.isArray(payload.users)) throw new Error('无效的角色列表');
-    const remote=payload.users[uid] ? payload.users[uid].cards : [];
-    if(!Array.isArray(remote)) throw new Error('无效的角色记录');
-    if(uid!==_tgUserId()) return;
-    // 墓碑要在「云端还返着这张卡」时继续生效：bot 删完到 CDN 更新之间有个窗口，
-    // 按队列是否为空来判断就会在这个窗口里把卡又并回来（删了 → 刷新复活 → 过会儿又没了）
-    const active=_activeDeleted(uid,remote);
-    const merged=_mergeCards(_loadLocal(uid), remote, active);
-    _cardsHint('');
-    _saveLocal(uid,merged);
-    _renderMyCards(merged);
-    // 云端有卡但一张都没并进来 = uid 对不上，必须说出来，不然看着就像"卡丢了"
-    if(!merged.length&&remote.length){
-      _cardsHint('⚠️ 云端有 '+remote.length+' 张卡但都不属于当前账号（uid '+uid+'）');
-      return;
+  const r=await _hubCall('POST','/state',{},{timeout:7000});
+  if(!r||!r.ok){
+    const why=(r&&r.code==='bad_auth')?'登录信息已过期，请关闭后重新打开角色卡'
+      :(r&&r.code==='NO_TG')?'未在 Telegram 中打开'
+      :('云端没连上（'+((r&&r.err)||'网络异常')+'）');
+    _cardsHint('⚠️ '+why+'，只显示本机缓存 '+local.length+' 张 · 点此重试');
+    return;
+  }
+  if(!r.users || typeof r.users!=='object' || Array.isArray(r.users)){
+    _cardsHint('⚠️ 云端返回格式异常，只显示本机缓存 '+local.length+' 张 · 点此重试');
+    return;
+  }
+  if(uid!==_tgUserId()) return;
+  _hubVersion(r.version);
+  window._gmIsGm=!!r.is_gm;
+  const rawUser=(r.users||{})[uid]||{};
+  const remoteRaw=rawUser.cards||[];
+  if(!Array.isArray(remoteRaw)){
+    _cardsHint('⚠️ 云端返回记录格式异常，只显示本机缓存 '+local.length+' 张 · 点此重试');
+    return;
+  }
+  const remote=remoteRaw.filter(c=>c&&typeof c==='object').map(_hydrateServerCard);
+  const active=_activeDeleted(uid,remote);
+  const map={};
+  remote.forEach(function(c){
+    if(active.indexOf(c.name)>=0) return;
+    map[c.id||('n:'+c.name)]=c;
+  });
+  const nowLocal=_loadLocal(uid);
+  nowLocal.forEach(function(c){
+    if(c&&c._dirty) map[c.id||('n:'+c.name)]=c;   // 本地未同步改动保留，由 flushDirtyCards 重试
+  });
+  const merged=Object.values(map).sort(function(a,b){return (b.updated_at||0)-(a.updated_at||0);});
+  _cardsHint('');
+  _saveLocal(uid,merged);
+  _renderMyCards(merged);
+  return merged.length;
+}
+/* 实时刷新：长轮询 /poll 等待 version 变化（最久 20s 超时后自动续上）。
+   其他设备或群里 .ch 改了卡 → 版本+1 → 这里立刻拉最新 /state 刷新卡片墙/GM 墙。
+   正在全屏编辑时不重建 iframe，避免吞掉输入；提示关闭重开看最新。 */
+async function _hubWatchLoop(){
+  if(_hubWatch.started) return;
+  if(!_tgUserId()||!_tgInitData()) return;
+  _hubWatch.started=true; _hubWatch.stopped=false;
+  while(!_hubWatch.stopped){
+    try{
+      if(!_tgInitData()){ await new Promise(function(r){setTimeout(r,3000);}); continue; }
+      const r=await _hubCall('POST','/poll',{since:_hubWatch.version||0},{longPoll:true});
+      if(r&&r.ok){
+        const nv=Number(r.version)||0;
+        const oldv=_hubWatch.version||0;
+        const changed=!!r.changed&&nv>oldv;
+        if(nv>_hubWatch.version) _hubWatch.version=nv;
+        if(changed){
+          const vis=(typeof document==='undefined')||document.visibilityState!=='hidden';
+          if(vis && !_gmMode){ await loadMyCards(); }
+          else if(vis && _gmMode){ await loadMyCards(); _refreshGmIfOpen(); }
+          try{
+            const box=$('#card-full-view');
+            if(box&&box.style.display==='flex') toast('🔄 角色卡已更新，关闭后重新打开即可看到最新版本');
+          }catch(e){}
+        }
+      } else {
+        await new Promise(function(r){setTimeout(r,2000);});
+      }
+    }catch(e){
+      await new Promise(function(r){setTimeout(r,3000);});
     }
-    // 被本地墓碑挡住的那几张：说清楚，并给两条出路（这是「bot 4 张、app 2 张」的典型成因）
-    const blocked=remote.filter(c=>c&&active.indexOf(c.name)>=0).map(c=>c.name||'未命名');
-    if(blocked.length) _cardsHiddenHint(blocked);
-    return merged.length;
-  }catch(e){
-    // 以前这里静默吞掉，于是「app 少卡」永远查不出原因
-    _cardsHint('⚠️ 云端拉取失败（'+(e&&e.name||'error')+'），只显示本机缓存 '+local.length+' 张 · 点此重试');
   }
 }
 /* 卡片墙下的一行小字：只在出问题时出现，点一下重试 */
@@ -5129,17 +5026,21 @@ async function openCardManager(){
   }
 }
 openCardManager();
-/* bot 新建/删除卡后：切回前台或每 30 秒静默对账，刷新即可见 */
+void _hubWatchLoop();
+/* 切回前台或每 30 秒兜底对账（实时性主要靠上面的 /poll 长轮询） */
 document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='visible' && !_editMode){
+    void _hubWatchLoop();
     loadMyCards();
-    _autoFlushOps();   // 自动同步：上次删除/改名没连上 bot 的，回来后补推
+    _autoFlushOps();   // 旧 pending 队列兜底
+    void flushDirtyCards();
   }
 });
 setInterval(function(){
   if(document.visibilityState==='visible' && !_editMode){
     loadMyCards();
-    _autoFlushOps();   // 自动同步：队列里残留的删除/改名定时重试
+    _autoFlushOps();
+    void flushDirtyCards();
   }
 },30000);
 </script>
