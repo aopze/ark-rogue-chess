@@ -1780,7 +1780,7 @@ function quizLossList(snap){
 function confirmLoss(snap){
   sanitize();
   const lost=quizLossList(snap);
-  if(!lost.length) return true;
+  if(!lost.length){ _undoSnap=null; return true; }
   const ok=confirm('修改后将清除以下已选内容：\n· '+lost.join('\n· ')+'\n\n确定继续吗？');
   if(!ok){ restoreQuizSnapshot(snap); return false; }
   _undoSnap=snap;
