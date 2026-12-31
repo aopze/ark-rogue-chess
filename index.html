@@ -2541,6 +2541,8 @@ function showResult(){
     </div>`).join('');
   // 复制指令只读取这里的实际能力效果，不读取「能力系统」卡片里的待选能力
   window._abilityEffects=initAbilities.map(ab=>ab.effect||'');
+  // 条件加值需要带上能力名，方便群里提示「哪条能力给的加值」
+  window._abilitySources=initAbilities.map(ab=>({name:ab.name||'',effect:ab.effect||''}));
 
   const box=$('#result-area');
   box.style.display='block';
@@ -2697,7 +2699,7 @@ async function _hubCall(method, path, body, opts){
 }
 function _cardWire(rec){
   const out={};
-  ['id','name','state','roll','notes','frag','runtime','resultCards','financeCards','sysIds','weapons','freeCustom','freeEquip','level','credit','summary','created_at']
+  ['id','name','state','roll','notes','frag','runtime','resultCards','financeCards','condMods','sysIds','weapons','freeCustom','freeEquip','level','credit','summary','created_at']
     .forEach(function(k){ if(rec&&rec[k]!==undefined) out[k]=rec[k]; });
   return out;
 }
@@ -3281,13 +3283,45 @@ function readNumFields(){
     interest:read('interest',fin.interest)
   };
 }
-/* 把一段能力文本按句拆分，抽出判定修正到 out（就地累积） */
+/* 把一段能力文本按句拆分，抽出判定修正到 out（就地累积）
+   source 可选：能力/装备名，只用于条件加值提示可读性 */
 function extractModifiers(text,out){
+  const source=arguments[2];
   const sentences=String(text==null?'':text).split(/[。！?；;\n]+/).map(s=>s.trim()).filter(Boolean);
-  const COND=/当|如果|每|以下|以上|产生|消耗|使用\d+点|到战斗结束|持续|暂时|直至|若|只要|战斗开始时|成功的话|受到「[^」]+」时/;
-  const MOD_RE=/[「]?([+-]?\d+(?:D\d+)?)[」]?修正值/g;
+  // 「到回合结束」这类持续到某节点的效果也是条件型，不能当永久加值
+  const COND=/当|如果|每|以下|以上|产生|消耗|使用\d+点|到战斗结束|到回合结束|到本轮结束|到本回合结束|直到|持续|暂时|直至|若|只要|战斗开始时|成功的话|受到「[^」]+」时/;
+  const MOD_RE=/[「]?([+-]?\d+(?:D\d+)?)[」]?\s*修正值/g;
   const modsOf=str=>[...String(str).matchAll(MOD_RE)].map(m=>m[1]);
   const pickMod=(mods,i)=>mods.length===1?mods[0]:(mods[i]||mods[mods.length-1]);
+  if(!Array.isArray(out.condMods)) out.condMods=[];
+  const src=String(source||'').trim();
+  const pushCond=(target,kind,mod,s)=>{
+    const t=String(target||'').trim();
+    if(!t||!mod||HK_NOT_SKILL.test(t)) return;
+    if(out.condMods.some(x=>x&&x.source===src&&x.target===t&&x.kind===kind&&x.mod===String(mod)&&x.condition===s)) return;
+    out.condMods.push({source:src,target:t,kind:kind||'level',mod:String(mod),condition:s});
+  };
+  // 条件句里的数值和检定名只做提示数据；条件是否成立仍由玩家/GM 判断
+  const addCond=(s)=>{
+    const mods=modsOf(s);
+    if(!mods.length) return;
+    let rest=s;
+    const take=rx=>{const arr=[...rest.matchAll(rx)].map(x=>x[1]);rest=rest.replace(rx,'');return arr;};
+    let picked=[];
+    // 业力判定（X）：可一句话多个 X
+    let names=take(/业力判定[（(]([^）)]+)[）)]/g);
+    if(names.length) picked=names.map(n=>({target:n,kind:'karma'}));
+    if(!picked.length){
+      names=take(/(远[～~-]外距离|远距离|反击)(?=[^。；;]{0,30}?等级判定)/g);
+      if(names.length) picked=names.map(n=>({target:/^远[～~-]外距离$/.test(n)?'远外':n,kind:'level'}));
+    }
+    if(!picked.length){
+      names=take(/[「]([^」]+)[」][^「」。；;，,、：:]{0,30}?等级判定/g);
+      if(names.length) picked=names.map(n=>({target:n,kind:'level'}));
+    }
+    if(!picked.length&&/等级判定/.test(s)) picked=[{target:'等级',kind:'level'}];
+    picked.forEach((p,i)=>pushCond(p.target,p.kind,pickMod(mods,i),s));
+  };
   const addSkill=(name,n,dice)=>{
     const k=String(name).trim(); if(!k) return;
     // 武器/护甲特性词（缴械无效、伤害减轻…）常和「等级判定」出现在同一句，不能当检定项
@@ -3305,9 +3339,9 @@ function extractModifiers(text,out){
     if(/失误(值|阈值)/.test(s)&&/(降低|减少|增加)/.test(s)){out.fumble.push(s);continue;}
     if(/奇效值/.test(s)&&/(降低|减少|增加)/.test(s)){out.critical.push(s);continue;}
     // 条件型判定加值：整句原文保留，不再抽数值（避免条件不满足时数值虚高）
-    if(COND.test(s)){out.conditional.push(s);continue;}
+    if(COND.test(s)){out.conditional.push(s);addCond(s);continue;}
     // 可选修正（如「可以获得「-1」修正值」）整体进条件修正，不当作固定加值
-    if(/可以获得[^。；;]{0,20}修正值/.test(s)){out.conditional.push(s);continue;}
+    if(/可以获得[^。；;]{0,20}修正值/.test(s)){out.conditional.push(s);addCond(s);continue;}
     // 同一句可能有多个判定来源：先取走技能名，再用句中全部「修正值」配对（只有一个数值时应用到全部技能）
     let rest=s;
     const takeNames=rx=>{const arr=[...rest.matchAll(rx)].map(x=>x[1]);rest=rest.replace(rx,'');return arr;};
@@ -3328,7 +3362,7 @@ function extractModifiers(text,out){
     // 「X」相关等级判定：词和「等级判定」之间不能再夹另一对「」，否则
     // 「该武器获得「缴械无效」，进行「偷袭」相关等级判定」会把缴械无效当成检定名
     if(!named){
-      names=takeNames(/[「]([^」]+)[」][^「」。；;]{0,30}?等级判定/g);
+      names=takeNames(/[「]([^」]+)[」][^「」。；;，,、：:]{0,30}?等级判定/g);
       mods=modsOf(rest);
       if(names.length&&mods.length){names.forEach((name,i)=>{const n=pickMod(mods,i);addSkill(name,n,/D/i.test(n));});named=true;}
     }
@@ -3350,18 +3384,26 @@ function extractModifiers(text,out){
     if(/GB|优势|重启|屏障|BS[:：]|缴械无效|伤害减轻|压制|突袭|潜行状态/.test(s)) out.other.push(s);
   }
 }
-/* 汇集所有需要扫描判定修正的文本来源 */
+/* 汇集所有需要扫描判定修正的文本来源（带上来源名，供条件加值提示用） */
 function collectModifierTexts(){
   const arr=[];
-  const push=t=>{if(t)arr.push(String(t));};
+  const push=(source,t)=>{if(t)arr.push({source:String(source||''),text:String(t)});};
   // 只扫描角色实际拥有的能力（结果卡顶部 ability-row）；「能力系统」里的条目只是待选项，不能算角色能力
-  (window._abilityEffects||[]).forEach(push);
+  const abs=Array.isArray(window._abilitySources)?window._abilitySources:null;
+  if(abs&&abs.length) abs.forEach(ab=>push(ab&&ab.name,ab&&ab.effect));
+  else (window._abilityEffects||[]).forEach(t=>push('',t));
   // 人脉只扫描其效果本身，不扫描角色/获取方式说明
   const conn=connectionData.find(c=>c.label===answers.connection);
-  if(conn) push(conn.effect);
-  push(window._weaponCopyText);
-  (answers.equipments||[]).forEach(n=>{const e=findEquipment(n);if(e)push(e.effect);});
+  if(conn) push(conn.label||'人脉',conn.effect);
+  if(window._weaponCopyText) push('武器定制',window._weaponCopyText);
+  (answers.equipments||[]).forEach(n=>{const e=findEquipment(n);if(e)push(e.name,e.effect);});
   return arr;
+}
+/* 一次算齐固定修正 + 条件加值候选 */
+function collectModifierResults(){
+  const out={level:0,levelDice:0,skills:{},conditional:[],condMods:[],fumble:[],critical:[],damage:[],other:[]};
+  collectModifierTexts().forEach(it=>extractModifiers(it.text,out,it.source));
+  return out;
 }
 function copyText(txt,msg){
   const done=()=>toast(msg||'已复制到剪贴板！');
@@ -3383,8 +3425,7 @@ function buildHKTRPGCommand(){
   let name=nameInput&&nameInput.value!=null?nameInput.value:(window._cardName||'');
   name=hkSafe(String(name).trim()||'未命名').slice(0,40)||'未命名';
 
-  const out={level:0,levelDice:0,skills:{},conditional:[],fumble:[],critical:[],damage:[],other:[]};
-  collectModifierTexts().forEach(t=>extractModifiers(t,out));
+  const out=collectModifierResults();
 
   // state
   const state=[];
@@ -3445,6 +3486,8 @@ function buildCardPayload(){
   return {
     resultCards:window._resultCards||[],
     financeCards:window._financeCards||[],
+    // 条件型加值只做「候选提示」，不并入 state/roll 固定加值
+    condMods:collectModifierResults().condMods,
     options,
     freeCustomRemaining:hasDomain('神枪手')?Math.max(0,100-f.free):0,
     freeEquipRemaining:answers.origin==='人造人'?Math.max(0,100-f.spentEquip):0,
@@ -4808,7 +4851,8 @@ window._onCardCopied=function(cmd, fullHTML, payload){
     freeEquip:(payload&&payload.freeEquipRemaining)||0,
     // 详情弹窗数据源（点击各格子查看说明）
     resultCards:(payload&&payload.resultCards)||[],
-    financeCards:(payload&&payload.financeCards)||[]};
+    financeCards:(payload&&payload.financeCards)||[],
+    condMods:(payload&&payload.condMods)||[]};
   // 摘要：从 payload.resultCards 提取更丰富的展示字段
   if(payload&&payload.resultCards){
     rec.summary=payload.resultCards.slice(0,8).map(c=>({label:c.label,value:c.value}));
@@ -4849,6 +4893,7 @@ function _mergeCards(local, remote, deleted){
         id:t.id||c.id, roll:c.roll||t.roll,
         sysIds:c.sysIds, weapons:c.weapons, freeCustom:c.freeCustom, freeEquip:c.freeEquip,
         resultCards:c.resultCards, financeCards:c.financeCards,
+        condMods:(c.condMods!==undefined?c.condMods:t.condMods),
         summary:c.summary, _local:false
       });
     }else if(t){
