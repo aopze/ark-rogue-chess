@@ -4103,8 +4103,7 @@ function _renderMyCards(cards){
     const dom=pickBrief(sum,'领域')||String(st['领域']||'').trim();
     const originDomain=[ori,dom].filter(Boolean).join(' · ');
     const level=(c.level!==undefined&&c.level!==null&&c.level!=='')?c.level:statText(st['等级'],sum,'等级');
-    const credit=(c.credit!==undefined&&c.credit!==null&&c.credit!=='')?c.credit:statText(st['信用点'],sum,'信用点');
-    const mainStats=[['耐力',pairText(statText(st['耐力'],sum,'耐力'))],['业力',statText(st['业力'],sum,'业力')],['信用点',credit]];
+    const mainStats=[['耐力',pairText(statText(st['耐力'],sum,'耐力'))],['业力',statText(st['业力'],sum,'业力')]];
     return '<article class="record" data-tone="'+(i%4)+'"><button class="open-record" onclick="openCardRemoteFirst('+i+')">'
      +'<span class="rank">等级 '+escCardText(level)+'</span>'+(c._local?'<small class="pending">⏳ 待同步</small>':'')
      +'<strong>'+escCardText(c.name||'未命名')+'</strong><span class="bio">'+escCardText(originDomain||'未填写出身与领域')+'</span>'
