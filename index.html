@@ -358,6 +358,114 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
   .card-mini-stats{gap:1px 4px;}
   .card-mini-stat{font-size:.55rem;gap:2px;}
 }
+
+/* 角色管理与问卷 */
+:root{--primary:#4541ad;--sub:#6559bc;--bg:#f1f3f9;--text:#222644;--line:#dde1ef}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible{outline:3px solid #7694f6;outline-offset:2px}
+body{font-family:system-ui,"Microsoft YaHei",sans-serif}
+.container{max-width:960px;background:transparent;padding:0 16px 30px}
+.mast,.library-line,.wline,.facts,#steps{display:flex;align-items:center}
+.mast{background:radial-gradient(ellipse at 105% 110%,#6656b4,transparent 68%),linear-gradient(112deg,#191e42,#302e6b);color:white;position:relative;isolation:isolate;overflow:hidden;margin:0 -16px;padding:25px 16px 26px;gap:13px;border-radius:0 0 24px 24px;box-shadow:0 6px 15px #23215b14}
+.mast:after{content:"";position:absolute;inset:-150px -70px -180px 45%;background:repeating-radial-gradient(ellipse,#e7e0ff29 0 1px,transparent 1px 17px);transform:rotate(28deg);z-index:-1}
+.mast svg{width:56px;color:#ffdc97}
+.mast h1{margin:3px 0 0;font-size:23px;letter-spacing:1px}
+.mast small{font-size:11px;letter-spacing:3px;color:#d5d6ff}
+#gm-btn,#new-character,#resume{min-height:44px;border-radius:13px;padding:0 14px;font-weight:650;font-size:14px}
+#gm-btn{margin-left:auto;background:#ffffff12;color:white;border:1px solid #ffffff6b}
+.library-line{gap:8px;margin:20px 0 14px;min-height:44px}
+.library-line strong{font-size:18px}
+#my-cards-count{font-size:13px;color:#636987}
+#new-character{margin-left:auto;color:white;border:0;background:var(--primary);box-shadow:0 3px 7px #4541ad26}
+#resume{width:100%;margin:0 0 14px;border:1px solid #ccc6f8;background:#ebe9ff;text-align:left;color:#433c99;overflow-wrap:anywhere}
+#my-cards-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))!important;gap:12px!important}
+.record{--ink:#4541ad;--tint:#eeedff;position:relative;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 3px 7px #262e5110}
+.record[data-tone="1"]{--ink:#17645c;--tint:#dcf6ef}
+.record[data-tone="2"]{--ink:#914627;--tint:#ffeedf}
+.record[data-tone="3"]{--ink:#8e3965;--tint:#fce8f2}
+.open-record{width:100%;height:100%;display:flex;flex-direction:column;align-items:flex-start;padding:15px 13px;text-align:left;border:none;background:none;border-radius:16px}
+.open-record:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.rank,.pending{font-size:12px;font-weight:700;color:var(--ink);background:var(--tint);border-radius:7px;padding:4px 9px}
+.pending{background:#fff3ca;color:#844912;margin-top:4px}
+.open-record strong{font-size:17px;margin:11px 0 4px;overflow-wrap:anywhere;width:100%;line-height:1.4}
+.bio{font-size:13px;color:#606780;margin-bottom:14px;overflow-wrap:anywhere;max-width:100%}
+.facts{width:100%;margin-top:auto;border-top:1px solid #e9eaf2;padding-top:10px;justify-content:space-between;gap:4px;align-items:flex-start}
+.facts b,.facts em{display:block;font-variant-numeric:tabular-nums}
+.facts b{font-size:12px;font-weight:500;color:#656a80}
+.facts em{font-size:14px;font-weight:700;font-style:normal;margin-top:3px;overflow-wrap:anywhere}
+.more{position:absolute;top:5px;right:3px;width:44px;height:44px;border:0;background:none;color:#646783;letter-spacing:2px}
+.actions{position:absolute;right:8px;top:44px;padding:4px;background:white;box-shadow:0 5px 28px #1a1a4736;border:1px solid var(--line);border-radius:13px;z-index:4}
+.actions button{display:block;min-height:44px;width:120px;border:0;background:white;font-size:14px}
+.actions button:last-child{color:#ba3434;border-top:1px solid var(--line)}
+.empty-note{grid-column:1/-1;padding:45px 12px;text-align:center;color:#626779;background:#fff;border-radius:15px}
+#wizard{position:sticky;top:0;z-index:40;background:var(--bg);padding:6px 0 10px}
+.wline{justify-content:space-between}
+.wline button,.expand-all{min-height:44px;border:none;background:none;color:var(--primary);font-weight:650;padding:0}
+#draft-msg{font-size:12px;color:#55627b}
+#undo-change{color:#9c502c!important;font-size:13px}
+#steps{gap:5px;margin:4px 0 9px}
+#steps i{height:5px;flex:1;border-radius:6px;background:#d9ddee}
+#steps i.lit{background:#5952c5}
+#wcaption{font-size:13px;color:#484895;font-weight:650}
+#quiz-container,#result-area{background:white;padding:16px;border:1px solid var(--line);border-radius:18px}
+#quiz-wrap,#result-area{margin-bottom:115px}
+#quiz-wrap .q-title{font-size:19px;line-height:1.5}
+#quiz-wrap .section-title{font-size:15px;margin:20px 0 10px;scroll-margin-top:120px}
+#quiz-wrap .option-btn{font-size:14px;min-height:44px;border-radius:11px;border-width:1px;scroll-margin-top:130px}
+#quiz-wrap .hint{color:#59617a;line-height:1.65}
+#quiz-wrap .flat-row{border:1px solid var(--line);background:#fff;padding:12px;gap:5px}
+#quiz-wrap .flat-row.active{background:#efedff;border-color:var(--primary)}
+#quiz-wrap .row-tag{background:none;box-shadow:none;padding:0;font:700 15px system-ui;letter-spacing:0;color:var(--primary)}
+#quiz-wrap .flat-row.active .row-tag:before{content:"✓ "}
+#quiz-wrap .row-text{font-size:14px;line-height:1.65;color:#444c67}
+.child-list{scroll-margin-top:125px}
+.child-list:not(.expanded) .flat-row:not(.active) .row-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.expand-all{font-size:13px}
+#nav-area,.submit-row{position:fixed;z-index:50;bottom:0;left:50%;transform:translateX(-50%);background:#fffe;width:min(100%,960px);margin:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);backdrop-filter:blur(16px);gap:10px}
+.submit-row small{width:100%;text-align:center;font-size:12px;color:#545c78}
+#nav-area button,.submit-row button{font-size:15px;min-height:46px;flex:1;min-width:0;white-space:nowrap;border:1px solid #d8daec;border-radius:12px;background:white;color:var(--primary);padding:8px 6px;font-weight:600}
+#nav-area #next-btn,#publish-card{background:var(--primary);color:white;flex:1.5}
+#toast{bottom:120px;background:#262946!important;width:max-content}
+#result-area .card-name-bar{flex-wrap:wrap}
+#result-area .sheet-title{color:var(--primary)}
+#card-full-view>div:first-child{flex-wrap:wrap;background:#f5f6fe!important}
+#card-full-view>div:first-child button{min-height:44px;min-width:44px}
+#card-full-title{overflow-wrap:anywhere;white-space:normal!important}
+body[data-card-view] .container,body[data-card-export] .container{padding:0}
+body[data-card-view] #result-area,body[data-card-export] #result-area{margin:0;border-radius:0;border:none}
+@media(max-width:540px){
+.container{padding:0 12px}
+.mast{margin:0 -12px;padding:20px 13px;gap:8px}
+.mast h1{font-size:20px}
+.mast svg{width:46px}
+#gm-btn{padding:0 10px}
+#my-cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+#card-full-title{flex-basis:100%!important}
+#quiz-container,#result-area{padding:12px}
+.open-record{padding:13px 10px}
+.facts em{font-size:13px}
+}
+@media(max-width:369px){#my-cards-grid{grid-template-columns:1fr!important}.open-record strong{margin-top:8px}.facts{justify-content:flex-start;gap:28px}}
+#quiz-wrap .sticky-header{position:static;box-shadow:none;border:1px solid #dae0f2;background:#f5f6fc;margin:10px 0}
+#quiz-wrap .credit-text{display:none}
+#quiz-wrap .credit-detail{color:#47526c;line-height:1.6}
+#quiz-wrap .sys-card h4{color:#394687}
+#quiz-wrap .sys-card.active{border-color:#6863c4;background:#f1efff;box-shadow:none}
+#result-area .base-stats-panel{background:#eff2fc;border:1px solid #cdd4ee;border-radius:13px;padding:5px}
+#result-area .base-stat-item{border-color:#d6dcf0;padding:8px 5px}
+#result-area .base-stat-label{color:#525d83}
+#result-area .base-stat-value,#result-area .base-stat-value span,#result-area .num-input{color:#282d62;font-size:14px}
+#result-area .num-input{border-color:#959aca}
+#result-area .card-name-input{color:#272849!important;border-color:#bdc5e5!important;background:#f8f9ff!important;min-height:44px}
+#result-area .card-name-input:focus{outline:2px solid var(--primary)!important}
+#result-area .ability-row,#result-area .result-card{border-radius:10px}
+#result-area .card-name-bar button{min-height:42px}
+#result-area .result-value{font-size:15px}
+#result-area .result-label{font-size:13px}
+#result-area .sheet-btns{margin:0}
+html{scroll-padding-block:105px 118px}
+@media(max-width:370px){#result-area .base-stat-item{padding:7px 2px}#result-area .card-name-bar{gap:6px!important}}
 </style>
 <style>.Po4BvhR1CK2tJaywJ6AN path {
   fill: var(--icon-path-fill);
@@ -550,7 +658,7 @@ try {
     gate.innerHTML = '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;">' +
       '<div style="font-size:32px;margin-bottom:8px;">🔒</div>' +
       '<h2 style="margin:0 0 12px;font-size:1.15rem;">请在 Telegram 内打开</h2>' +
-      '<p style="margin:0;color:#475569;line-height:1.7;font-size:.92rem;">角色卡需要通过 Telegram 账号绑定身份，浏览器里无法绑定。请回到 Telegram，点击机器人发的「✨ 开始创建角色卡」按钮。</p></div>';
+      '<p style="margin:0;color:#475569;line-height:1.7;font-size:.92rem;">角色卡需要通过 Telegram 账号绑定身份，浏览器里无法绑定。请回到 Telegram，点击机器人发的「📋 角色卡管理」按钮。</p></div>';
     (document.body || document.documentElement).appendChild(gate);
     document.documentElement.style.overflow = 'hidden';
     document.body.style.pointerEvents = 'none';
@@ -565,37 +673,41 @@ try {
 <div class="container">
   <!-- 首页：我创建的角色卡（卡片墙） -->
   <div id="home-view" style="display:block;">
-    <div style="display:flex;align-items:center;justify-content:center;position:relative;margin:4px 0 4px;">
-      <button id="gm-btn" onclick="toggleGmMode()" title="进入 / 退出 GM 模式" aria-label="GM 模式" style="position:absolute;left:0;top:50%;transform:translateY(-50%);border:1px solid #fcd34d;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 10px;font-size:.82rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">🎲 GM</button>
-      <!-- 左右两个按钮是 absolute 定位：标题要留出两侧让位，否则长标题会压到按钮底下 -->
-      <h1 id="home-title" style="margin:0;font-size:1.35rem;padding:0 92px;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">角色卡管理</h1>
-      <button id="edit-mode-btn" onclick="toggleEditModeCards()" style="position:absolute;right:0;top:50%;transform:translateY(-50%);border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 12px;font-size:.82rem;font-weight:700;cursor:pointer;">✎ 编辑</button>
-    </div>
-    <div id="my-cards-count" style="text-align:center;color:#64748b;font-size:.85rem;margin-bottom:16px;"></div>
+    <header class="mast">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="50" cy="50" r="47" stroke-dasharray="2 5"/><path d="M50 9 86 30 86 70 50 91 14 70 14 30Z M14 30 50 23 86 30 74 64 50 91 26 64Z M50 9V23L26 64H74L50 23M14 70 26 64M86 70 74 64"/><path d="m50 37 3 9 8 3-8 3-3 9-3-9-8-3 8-3Z" fill="currentColor"/></g></svg>
+      <div><small>追猎者档案</small><h1 id="home-title">角色卡管理</h1></div>
+      <button id="gm-btn" onclick="toggleGmMode()">GM 模式</button>
+    </header>
+    <div class="library-line"><strong id="shelf-label">我的角色</strong><span id="my-cards-count"></span><button id="new-character" onclick="beginNew()">＋ 新建</button></div>
+    <button id="resume" hidden onclick="startCreate(true)"></button>
     <div id="my-cards-hint" style="display:none;text-align:center;color:#b45309;font-size:.76rem;line-height:1.5;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin:-8px 0 12px;cursor:pointer;"></div>
     <div id="my-cards-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;"></div>
     <div id="home-hint" style="display:none;"></div>
   </div>
   <!-- GM 模式没有面板：点「🎲 GM」直接进/退出（见 toggleGmMode） -->
   <!-- 问卷 / 结果 -->
+  <div id="wizard" hidden>
+    <div class="wline"><button onclick="leaveQuiz()">‹ 角色卡管理</button><button id="undo-change" hidden onclick="undoLastChange()">↩︎ 撤销上一次变更</button><small id="draft-msg" role="status"></small></div>
+    <div id="steps"></div>
+    <div id="wcaption"></div>
+  </div>
   <div id="quiz-wrap" style="display:none;">
     <div id="quiz-container" style="display: block;"></div>
     <div class="nav-buttons" id="nav-area" style="display: flex;">
       <button class="nav-btn secondary" id="prev-btn" onclick="changeStep(-1)">上一步</button>
-      <button class="nav-btn secondary" id="home-btn" onclick="showHome()" style="display:none;">🏠 首页</button>
       <button class="nav-btn" id="next-btn" onclick="changeStep(1)">下一步</button>
     </div>
   </div>
   <div id="result-area" style="display: none;"></div>
 </div>
-<div class="toast" id="toast" style="opacity: 0;"></div>
+<div class="toast" id="toast" role="status" style="opacity: 0;"></div>
 
 <!-- 完整角色卡全屏查看层 -->
 <div id="card-full-view" style="display:none;position:fixed;inset:0;z-index:20000;background:#fff;flex-direction:column;">
   <div style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef2ff;border-bottom:1px solid #c7d2fe;">
     <span id="card-full-title" style="flex:1 1 auto;min-width:0;font-weight:700;color:#3730a3;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🧾 角色卡</span>
     <button id="card-full-list" onclick="openCardListSheet()" title="角色卡列表" aria-label="角色卡列表" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 9px;font-size:.9rem;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.2;white-space:nowrap;">📋</button>
-    <button id="card-full-edit" onclick="toggleCardFullEdit()" style="flex:none;border:1px solid #f59e0b;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✎ 编辑</button>
+    <button id="card-full-edit" onclick="toggleCardFullEdit()" style="flex:none;border:1px solid #f59e0b;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✎ 编辑角色</button>
     <button onclick="closeCardFull()" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✕ 关闭</button>
   </div>
   <!-- 角色卡列表：从顶部向下弹出的抽屉，只列名字，一行两张 -->
@@ -1631,8 +1743,59 @@ function syncWeapons(){
 }
 
 /* ===================== 交互 ===================== */
+/* 变更预告：改出身 / 领域 / 武器前，先算清会失效的已选内容；确认后才生效，确认过的变更可撤销一次 */
+let _undoSnap=null;
+function quizSnapshot(){ return JSON.stringify({a:answers,dv:domainView,cr:contractRolls}); }
+function restoreQuizSnapshot(s){
+  const o=JSON.parse(s);
+  Object.keys(answers).forEach(k=>delete answers[k]);
+  Object.assign(answers,o.a||{});
+  domainView=o.dv??null;
+  Object.assign(contractRolls,{fairy:null,god:null},o.cr||{});
+}
+function quizLossList(snap){
+  const b=(JSON.parse(snap).a)||{}, a=answers, out=[];
+  const sysName=id=>(ABILITY_SYSTEMS.find(s=>s.id===id)||{}).name||id;
+  if(b.event&&!a.event) out.push('关键事件「'+b.event+'」');
+  if(b.domain&&!a.domain) out.push('活动领域「'+b.domain+'」');
+  if(b.extraDomain&&b.extraDomain!==a.extraDomain) out.push('第二领域「'+b.extraDomain+'」');
+  const be=b.experiences||{}, ae=a.experiences||{};
+  Object.keys(be).forEach(k=>{ if(!ae[k]||ae[k]!==be[k]) out.push('「'+k+'」的重要经历「'+be[k]+'」'); });
+  if(b.contractFairy&&!a.contractFairy) out.push('契约妖精「'+b.contractFairy+'」');
+  if(b.contractGod&&!a.contractGod) out.push('信仰神明「'+b.contractGod+'」');
+  if(b.weaponClass&&b.weaponClass!==a.weaponClass) out.push('主武器「'+b.weaponClass+'」'+(b.weaponSub&&b.weaponSub.length?'（含定制：'+b.weaponSub.join('、')+'）':''));
+  if(b.weaponClass===a.weaponClass){
+    const lost=(b.weaponSub||[]).filter(s=>!(a.weaponSub||[]).includes(s));
+    if(lost.length) out.push('主武器定制：'+lost.join('、'));
+  }
+  if(b.weaponClass2&&b.weaponClass2!==a.weaponClass2) out.push('副武器「'+b.weaponClass2+'」'+(b.weaponSub2&&b.weaponSub2.length?'（含定制：'+b.weaponSub2.join('、')+'）':''));
+  if(b.weaponClass2===a.weaponClass2){
+    const lost=(b.weaponSub2||[]).filter(s=>!(a.weaponSub2||[]).includes(s));
+    if(lost.length) out.push('副武器定制：'+lost.join('、'));
+  }
+  const lostSys=(b.selectedSysIds||[]).filter(id=>!(a.selectedSysIds||[]).includes(id));
+  if(lostSys.length) out.push('能力系统：'+lostSys.map(sysName).join('、'));
+  return out;
+}
+function confirmLoss(snap){
+  sanitize();
+  const lost=quizLossList(snap);
+  if(!lost.length) return true;
+  const ok=confirm('修改后将清除以下已选内容：\n· '+lost.join('\n· ')+'\n\n确定继续吗？');
+  if(!ok){ restoreQuizSnapshot(snap); return false; }
+  _undoSnap=snap;
+  return true;
+}
+function undoLastChange(){
+  if(!_undoSnap) return;
+  restoreQuizSnapshot(_undoSnap);
+  _undoSnap=null;
+  render();
+  toast('↩️ 已撤销上一次变更');
+}
 function pickParent(qid,label){
   if(answers[qid]===label) return;
+  const snap=quizSnapshot();
   if(qid==='origin'){
     delete answers.event;
     if(label!=='老江湖'){delete answers.extraDomain;delete answers.experiences;domainView=null;}
@@ -1641,10 +1804,12 @@ function pickParent(qid,label){
     delete answers.extraDomain;
   }
   answers[qid]=label;
+  if(!confirmLoss(snap)) return;
   render();
 }
 // 选择/切换/取消领域（老江湖双领域有顺序约束）
 function pickDomain(label){
+  const snap=quizSnapshot();
   let chosen=selectedDomainLabels();
   const exps=answers.experiences||{};
   const firstDone=!!(chosen[0]&&exps[chosen[0]]);
@@ -1677,6 +1842,7 @@ function pickDomain(label){
   if(!answers.domain) delete answers.domain;
   if(!answers.extraDomain) delete answers.extraDomain;
   answers.experiences=exps;
+  if(!confirmLoss(snap)) return;
   render();
 }
 function pickChild(qid,label,owner){
@@ -1720,8 +1886,11 @@ function pick(key,value){
       a.push(value);
     }
   }else if(key==='weaponClass'||key==='weaponClass2'){
+    if(answers[key]===value) return;
+    const snap=quizSnapshot();
     answers[key]=value;
     delete answers[key==='weaponClass'?'weaponSub':'weaponSub2'];
+    if(!confirmLoss(snap)) return;
   }else{
     answers[key]=value;
   }
@@ -1754,7 +1923,13 @@ function toggleItem(name){
   a.push(name);
   render();
 }
-function clearWeapon2(){delete answers.weaponClass2;delete answers.weaponSub2;render();}
+function clearWeapon2(){
+  if(!answers.weaponClass2) return;
+  const snap=quizSnapshot();
+  delete answers.weaponClass2;delete answers.weaponSub2;
+  if(!confirmLoss(snap)) return;
+  render();
+}
 
 /* ===================== 财务 ===================== */
 function finance(){
@@ -1787,6 +1962,7 @@ function childList(q,parent,owner){
       <div class="row-text">${e.preview}</div>
     </div>`).join('');
   return section(`${q.subIcon} ${parent.label} · ${q.subName}（10 选 1）`)
+    +'<button class="expand-all" type="button" onclick="const open=this.nextElementSibling.classList.toggle(\'expanded\');this.textContent=open?\'收起说明\':\'展开全部说明\'">展开全部说明</button>'
     +`<div class="flat-list child-list" data-owner="${owner}">${rows}</div>`;
 }
 function renderTwoLevel(q){
@@ -2006,10 +2182,15 @@ function renderWeapon(){
 }
 /* 公共余额条：武器页 / 装备页共用（必须带 .sticky-header 包裹层，样式为后代选择器） */
 function creditHeaderHtml(f){
+  const over=f.remaining<0
+    ? `<div class="budget-over" role="alert" style="margin:8px 0;padding:10px 12px;border:1px solid #fca5a5;background:#fef2f2;color:#b91c1c;border-radius:10px;font-weight:600;font-size:14px;line-height:1.6;">⚠️ 预算超支 ${-f.remaining} 点，请返回减少购买：`
+      +`<button type="button" onclick="goStep('weapon')" style="margin:4px 6px 0 0;min-height:38px;padding:4px 10px;border:1px solid #fca5a5;background:#fff;border-radius:8px;color:#b91c1c;">返回武器页</button>`
+      +`<button type="button" onclick="goStep('equipment')" style="margin:4px 0 0 0;min-height:38px;padding:4px 10px;border:1px solid #fca5a5;background:#fff;border-radius:8px;color:#b91c1c;">返回装备页</button></div>`
+    : '';
   return `<div class="sticky-header">
     <div class="credit-text">💰 剩余可用：${f.remaining} 点</div>
     <div class="credit-detail">总额: ${f.total} (基础${100+(answers.bonusCredits||0)}${f.puppet?' + 拼装玩偶'+f.puppet:''} + 额度200) | 已花: ${f.spent}${f.free?` (免枪械定制${f.free})`:''} | 已用贷款: ${f.usedLoan} (利息: ${f.interest})</div>
-  </div>`;
+  </div>${over}`;
 }
 function renderEquipment(){
   const f=finance();
@@ -2083,6 +2264,7 @@ function render(){
   $('#quiz-container').style.display='block';
   $('#nav-area').style.display='flex';
   $('#quiz-container').innerHTML=`<div class="question-box"><span class="q-title">${stepIdx+1}. ${q.title}</span>${renderers[q.type](q)}</div>`;
+  paintSteps();
   $('#prev-btn').disabled=stepIdx===0;
   $('#next-btn').textContent=stepIdx===list.length-1?'✅ 生成角色卡':'下一步';
 }
@@ -2100,9 +2282,17 @@ function changeStep(delta){
     }
     answers.connectionDetail=val;
   }
+  if(delta>0&&!validateThrough(list,stepIdx))return;
+  scrollTo(0,0);
   if(delta>0&&stepIdx===list.length-1){showResult();return;}
   stepIdx=Math.max(0,Math.min(list.length-1,stepIdx+delta));
   render();
+}
+/* 跳到指定步骤（超支提示里的「返回调整」入口） */
+function goStep(id){
+  const i=visibleQuestions().findIndex(q=>q.id===id);
+  if(i<0) return;
+  stepIdx=i;render();scrollTo(0,0);
 }
 
 /* ===================== 结果 ===================== */
@@ -2117,6 +2307,7 @@ function getCardName(){
 const escCardText=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 // 生成角色卡：汇总所有选择，构建结果区 DOM
 function showResult(){
+  paintSteps(true);
   const f=finance();
   const base=computedBaseStats();
   const ori=originData.find(o=>o.label===answers.origin);
@@ -2346,7 +2537,7 @@ function showResult(){
   box.style.display='block';
   box.innerHTML=`<div class="card-name-bar" style="display:flex;align-items:center;gap:10px;margin:0 0 12px;">
       <label for="card-name-input" style="font-size:.9rem;font-weight:600;color:#475569;white-space:nowrap;">角色姓名</label>
-      <input id="card-name-input" class="card-name-input" type="text" maxlength="40"
+      <input id="card-name-input" class="card-name-input" type="text"
         placeholder="给角色起个名字" value="${escCardText(window._cardName||'')}"
         style="flex:1 1 120px;max-width:160px;min-width:0;font-size:1rem;font-weight:600;padding:7px 12px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb;color:#92400e;outline:none;"
         onfocus="this.select()" oninput="window._cardName=this.value;window._updateCopyBtn&&window._updateCopyBtn()">
@@ -2362,23 +2553,30 @@ function showResult(){
         <div class="result-label">${c.label}${c.rightLabel?`<span class="result-label-right">${c.rightLabel}</span>`:''}</div>
         <div class="result-value">${c.value}</div>
       </div>`).join('')}</div>
-    <div class="sheet-btns" style="margin-top:14px;"><button class="sheet-btn" onclick="backToEdit()">↩️ 返回修改</button><button class="sheet-btn" onclick="showHome()">🏠 返回首页（自动保存同步）</button></div>
+    <div class="sheet-btns submit-row"><small>保存后，所有人都能查看这张角色卡</small><button class="sheet-btn" onclick="backToEdit()">返回修改</button><button class="sheet-btn" id="publish-card" onclick="publishCard()">保存并公开</button></div>
     <div id="name-warn" style="display:none;color:#dc2626;font-size:.85rem;margin-top:8px;text-align:center;">⚠️ 请先填写角色姓名，才能保存同步</div>`;
   ensureCardData();
+  const dataTag=$('#card-data');
+  if(dataTag){
+    const snap=JSON.parse(dataTag.textContent);
+    snap.runtimeState=restoreState;
+    dataTag.textContent=cardDataText(snap);
+  }
+  restoreState=null;
   if(window.prepareCardDom) window.prepareCardDom(box);
   if(window.initCardRuntime) window.initCardRuntime();
   applyEditable($('#result-area'));
   if(window._updateCopyBtn) window._updateCopyBtn();
   // 人脉框（textarea）按内容撑高：布局一落地就要量一次，否则长句只显示一行
   if(window.yu7GrowConn){ try{ window.yu7GrowConn(); }catch(e){} setTimeout(function(){ try{ window.yu7GrowConn(); }catch(e){} },60); }
-  _resultDirty=true;   // 结果页已生成：返回首页时自动保存+同步（不再有手动同步按钮）
+  _resultDirty=true;
 }
 /* 结果页是否已生成、尚未自动同步：返回首页 / 启动时消费一次 */
 let _resultDirty=false;
 function backToEdit(){
   $('#result-area').style.display='none';
   $('#result-area').innerHTML='';
-  render();
+  _resultDirty=false;scrollTo(0,0);render();
 }
 function openDetail(i,list){
   const source=list||window._resultCards;
@@ -2919,9 +3117,15 @@ async function copyResult(){
   /* 1) 先存本地（生成完整独立角色卡，进本地卡片墙） */
   let fullHTML='', payload=null;
   try{ fullHTML=buildStandaloneCardHTML(); payload=buildCardPayload(); }catch(e){}
+  if(!fullHTML||!payload){toast('无法生成完整角色卡，已保留草稿');return;}
   let saved=false;
   try{ saved=window._onCardCopied(cmd, fullHTML, payload); }catch(e){}
-  if(saved===false){ toast('⚠️ 本地空间不足，保存失败'); return; }
+  if(saved===false){ toast('本地保存失败，请检查存储空间'); return; }
+  if(inQuiz){
+    inQuiz=false;
+    try{localStorage.removeItem(draftKey());}catch{}
+    showHome();scrollTo(0,0);
+  }
   /* 指令静默存入剪贴板兜底：浏览器直开或下面发送失败时，手动粘贴给 bot 也能建卡 */
   try{
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(cmd).catch(()=>{});
@@ -3324,7 +3528,7 @@ function buildStandaloneCardHTML(){
 
   // 从主文件当前 DOM 裁出：保留样式、结果页、添加弹窗与共用卡片脚本，去掉问卷引导
   const clone=document.documentElement.cloneNode(true);
-  ['#quiz-container','#nav-area','#debug-btn','#save-edit-btn','#toast','#home-view','#quiz-wrap'].forEach(sel=>{
+  ['#wizard','#quiz-container','#nav-area','#debug-btn','#save-edit-btn','#toast','#home-view','#quiz-wrap'].forEach(sel=>{
     const el=clone.querySelector(sel);
     if(el) el.remove();
   });
@@ -3854,26 +4058,18 @@ async function _flushPendingOps(){
 }
 /* 显示我创建的卡片墙（含末尾加号卡片） */
 let _editMode=false;
-function toggleEditModeCards(){
-  const wasEdit=_editMode;
-  // 退出编辑模式：把攒下的删除/改名一次性推给云端（不再发 Telegram 消息）
-  if(wasEdit){
-    const uid=_tgUserId();
-    if(_getPending(uid).length){
-      _flushPendingOps().then(function(ok){
-        if(!ok) toast('⚠️ 云端中转没连上，删除/改名已存本地，会自动重试');
-      });
-    }
-  }
-  _editMode=!_editMode;
-  const b=$('#edit-mode-btn');
-  if(b){ b.textContent=_editMode?'✅ 完成':'✎ 编辑'; b.style.background=_editMode?'#4f46e5':'#fff'; b.style.color=_editMode?'#fff':'#4338ca'; }
-  showHome();  // 重渲染以显示/隐藏操作按钮
+function updateShelf(){
+  $('#new-character').hidden=_gmMode;
+  $('#shelf-label').textContent=_gmMode?'成员角色':'我的角色';
+  const d=readDraft(),btn=$('#resume');
+  btn.hidden=_gmMode||!d;
+  if(d) btn.textContent='继续草稿 · '+(d.name||d.answers.origin||'未命名')+'　›';
 }
 function _renderMyCards(cards){
   const grid=$('#my-cards-grid'), cnt=$('#my-cards-count');
   if(!grid) return;
   _myCardsCache=cards||[];
+  if(typeof document!=='undefined') updateShelf();
   // GM 模式：首页换成「成员当前使用的角色卡」，自己的卡墙暂不渲染（退出后照旧）
   if(_gmMode){ _renderGmCards(); return; }
   const uid=_tgUserId();
@@ -3887,8 +4083,7 @@ function _renderMyCards(cards){
     cnt.style.cursor='default';
     cnt.onclick=null;
   }
-  // 卡片：保持 4/3 尺寸不变，把完整数值压成两列四行（属性/等级、业力/耐力、
-  // 信用点/维护费、贷款/利息），和打开后的数值栏同序；待同步仍是黄底。
+  // 管理页只显示常用数值，完整信息在详情中。
   const pickBrief=(list,label)=>{
     const arr=Array.isArray(list)?list:[];
     const hit=arr.find(x=>x&&String(x.label||'').replace(/[:：]/g,'').trim()===label);
@@ -3909,38 +4104,21 @@ function _renderMyCards(cards){
     const originDomain=[ori,dom].filter(Boolean).join(' · ');
     const level=(c.level!==undefined&&c.level!==null&&c.level!=='')?c.level:statText(st['等级'],sum,'等级');
     const credit=(c.credit!==undefined&&c.credit!==null&&c.credit!=='')?c.credit:statText(st['信用点'],sum,'信用点');
-    const stats=[
-      ['属性',statText(st['属性'],sum,'属性')],
-      ['等级',level],
-      ['业力',statText(st['业力'],sum,'业力')],
-      ['耐力',pairText(statText(st['耐力'],sum,'耐力'))],
-      ['信用点',credit],
-      ['维护费',statText(st['维护费'],sum,'维护费')],
-      ['贷款',pairText(statText(st['贷款'],sum,'贷款'))],
-      ['利息',statText(st['利息'],sum,'利息')]
-    ];
-    const brief=(originDomain?'<div style="font-size:.68rem;line-height:1.35;color:#475569;text-align:center;word-break:break-all;margin-top:1px;">'+escCardText(originDomain)+'</div>':'')
-      +'<div class="card-mini-stats">'+stats.map(function(it){
-        return '<div class="card-mini-stat"><b>'+escCardText(it[0])+'</b><span>'+escCardText(it[1])+'</span></div>';
-      }).join('')+'</div>';
-    // 编辑模式：卡片顶部只留删除。名字跟卡里的「角色姓名」走，不再提供外部重命名。
-    const ops=_editMode
-      ? '<div style="display:flex;gap:4px;justify-content:center;margin-bottom:3px;">'
-        +'<button onclick="event.stopPropagation();askDeleteCard('+i+')" style="padding:2px 6px;border:1px solid #fca5a5;background:#fef2f2;color:#dc2626;border-radius:10px;font-size:.64rem;cursor:pointer;">🗑 删除</button>'
-        +'</div>'
-      : '';
-    return '<div onclick="'+( _editMode?'void(0)':'openCardRemoteFirst('+i+')')+'" style="cursor:'+( _editMode?'default':'pointer')+';aspect-ratio:4/3;border:2px solid '+(c._local?'#fcd34d':'#c7d2fe')+';border-radius:12px;background:'+(c._local?'#fffbeb':'linear-gradient(160deg,#eef2ff,#fff)')+';padding:10px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.06);transition:transform .15s;">'
-      +ops
-      +'<div style="font-weight:700;color:#1e293b;text-align:center;font-size:.9rem;line-height:1.3;word-break:break-all;">'+escCardText(c.name||'未命名')+'</div>'
-      +brief
-      +'</div>';
-  }).join('')
-  // 加号卡片（和角色卡同尺寸）
-  + '<div onclick="startCreate()" style="cursor:pointer;aspect-ratio:4/3;border:2px dashed #a5b4fc;border-radius:12px;background:#f8fafc;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#6366f1;transition:transform .15s;">'
-  +'<div style="font-size:2.2rem;line-height:1;">＋</div>'
-  +'<div style="font-size:.78rem;margin-top:6px;font-weight:600;">创建新角色卡</div>'
-  +'</div>';
+    const mainStats=[['耐力',pairText(statText(st['耐力'],sum,'耐力'))],['业力',statText(st['业力'],sum,'业力')],['信用点',credit]];
+    return '<article class="record" data-tone="'+(i%4)+'"><button class="open-record" onclick="openCardRemoteFirst('+i+')">'
+     +'<span class="rank">等级 '+escCardText(level)+'</span>'+(c._local?'<small class="pending">⏳ 待同步</small>':'')
+     +'<strong>'+escCardText(c.name||'未命名')+'</strong><span class="bio">'+escCardText(originDomain||'未填写出身与领域')+'</span>'
+     +'<span class="facts">'+mainStats.map(([k,v])=>'<span><b>'+k+'</b><em>'+escCardText(v)+'</em></span>').join('')+'</span></button>'
+     +'<button class="more" aria-label="管理角色 '+escCardText(c.name)+'" onclick="showActions(this)">•••</button>'
+     +'<div class="actions" hidden><button onclick="openCardRemoteFirst('+i+')">查看角色</button><button onclick="askDeleteCard('+i+')">删除角色</button></div></article>';
+  }).join('')||'<div class="empty-note">还没有角色卡，点击「＋ 新建」开始。</div>';
 }
+function showActions(b){
+  const menu=b.nextElementSibling, shouldOpen=menu.hidden;
+  document.querySelectorAll('.actions').forEach(x=>x.hidden=true);
+  menu.hidden=!shouldOpen;
+}
+/* 管理菜单关闭 */
 /* 判断一条 frag 是不是「旧版伪造的空壳」（早期空问卷造面板的遗留产物）。
    旧代码用空问卷造面板，造出来的 frag 有个硬特征：没有 resultCards / financeCards，
    而且面板里连一个装备行/道具行/人脉行都没有 —— 真卡不可能这三样全空。
@@ -3968,10 +4146,10 @@ function _showFullCardError(c, ownerUid){
     +'<meta name="viewport" content="width=device-width,initial-scale=1"></head>'
     +'<body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',system-ui,sans-serif;background:#fff;color:#0f172a;">'
     +'<div style="border:2px solid #fca5a5;background:#fef2f2;border-radius:14px;padding:16px;">'
-    +'<div style="font-weight:800;color:#b91c1c;font-size:1rem;">⚠️ 云端没有这张卡的完整版</div>'
+    +'<div style="font-weight:800;color:#b91c1c;font-size:1rem;">暂时无法打开完整角色卡</div>'
     +'<div style="color:#991b1b;font-size:.86rem;line-height:1.7;margin-top:8px;">'
-    +escCardText(nm)+' 的完整卡还没保存到云端，无法打开。<br>只允许打开云端完整卡，不显示不完整的半成品。<br>'
-    +'请让卡主在 Telegram 里重新打开这张卡并点「✓ 完成」保存一次。</div></div></body></html>';
+    +escCardText(nm)+' 的完整数据暂时无法读取，可能是网络异常或同步尚未完成。<br>'
+    +'请关闭后重新点开该角色。若持续失败，请检查卡片同步状态。</div></div></body></html>';
   const eb=$('#card-full-edit'); if(eb) eb.style.display='none';
   _syncCardEditBtn(false);
   if(!box) return;
@@ -4266,7 +4444,7 @@ function _syncCardEditBtn(on){
   _cardEditing=!!on;
   const b=$('#card-full-edit');
   if(!b) return;
-  b.textContent=on?'✓ 完成':'✎ 编辑';
+  b.textContent=on?'✓ 完成':'✎ 编辑角色';
   b.style.background=on?'#f59e0b':'#fffbeb';
   b.style.color=on?'#fff':'#b45309';
   b.style.borderColor='#f59e0b';
@@ -4294,7 +4472,7 @@ window.addEventListener('message',function(e){
 let _cardAction={mode:'',idx:-1};
 function askDeleteCard(i){
   const c=_myCardsCache[i]; if(!c) return;
-  _cardAction={mode:'delete',idx:i};
+  _cardAction={mode:'delete',idx:i,card:c};
   $('#ca-title').textContent='🗑 删除角色卡';
   $('#ca-delete-body').style.display='block';
   $('#ca-delete-body').innerHTML='确定删除「<b>'+escCardText(c.name||'未命名')+'</b>」吗？<br>此操作不可恢复。';
@@ -4304,18 +4482,19 @@ function askDeleteCard(i){
 function closeCardAction(){ $('#card-action-modal').classList.remove('show'); }
 function confirmCardAction(){
   const uid=_tgUserId(), idx=_cardAction.idx, mode=_cardAction.mode;
-  const c=_myCardsCache[idx];
+  const c=_cardAction.card;
   if(!uid||!c) return closeCardAction();
   const oldName=c.name||'未命名';
   const cid=c.id||'';
   const cards=_loadLocal(uid);
   if(mode==='delete'){
     const target=cid?cards.find(x=>x.id===cid):cards.find(x=>x.name===oldName);
-    if(target&&target.hasFull) _delCardHtml(uid,oldName);
+    if(!target){ toast('角色已变化，请刷新后重试');return closeCardAction(); }
     const next=cards.filter(x=>cid?x.id!==cid:x.name!==oldName);
+    if(!_saveLocal(uid,next)){ toast('删除失败，请检查本机存储');return; }
+    if(target.hasFull) _delCardHtml(uid,oldName);
     _addDeleted(uid,oldName);
     _addPending(uid,{a:'del',id:cid,name:oldName});   // 排队同步给 bot（带 id，改名后也能删对）
-    _saveLocal(uid,next);
     _renderMyCards(next);
     toast('🗑 已删除「'+oldName+'」');
     _autoFlushOps();   // 删除即自动同步，不再等手动点「待同步」
@@ -4429,7 +4608,7 @@ function _applyGmModeUi(on){
   if(t){ t.textContent=on?'成员角色卡':'角色卡管理'; t.classList.toggle('gm-on',!!on); }
   if(b){
     // 状态靠底色区分（黄变实心），不再往文字后面加 ✓
-    b.textContent='🎲 GM';
+    b.textContent=on?'我的角色':'GM 模式';
     b.style.background=on?'#f59e0b':'#fffbeb';
     b.style.color=on?'#fff':'#b45309';
     b.style.borderColor=on?'#f59e0b':'#fcd34d';
@@ -4441,7 +4620,7 @@ function _applyGmModeUi(on){
 function toggleGmMode(){
   _gmMode=!_gmMode;
   try{ localStorage.setItem('yu7_gm_mode',_gmMode?'1':'0'); }catch(e){}
-  if(_gmMode&&_editMode) toggleEditModeCards();   // 先退出编辑态，免得在 GM 模式里误删
+  _editMode=false;   // 先退出编辑态，免得在 GM 模式里误删
   _applyGmModeUi(_gmMode);
   showHome();
   toast(_gmMode?'🎲 已进入 GM 模式':'🏠 已退出 GM 模式');
@@ -4459,15 +4638,121 @@ async function openGmCardAt(i){
   const fallback=(k0>=0?Object.assign({},list0[k0],item.rec):item.rec);
   await _openRemoteCard(puid, k0, fallback);
 }
-/* 返回首页时自动保存+同步刚生成的结果卡（结果页没同步按钮了）。
-   必须在隐藏 result-area 之前调用 copyResult：它要从 DOM 读姓名/数值/完整 HTML。 */
-function _autoSyncResultOnHome(){
-  if(!_resultDirty) return;
-  _resultDirty=false;                 // 先清标志：即使这次同步失败也不重复弹提示/重复推送
-  try{ void copyResult(); }catch(e){} // 内部自带 toast 与单/双通道兜底
+/* 问卷和结果在明确提交前均为本机草稿。 */
+let writing=false, inQuiz=false, restoreState=null, returnY=0;
+const draftKey=()=> 'yu7_form_v1_'+_tgUserId();
+function readDraft(){
+  try{const d=JSON.parse(localStorage.getItem(draftKey()));return d&&d.answers&&d.version===1?d:null;}catch{return null;}
 }
+function saveDraft(){
+  if(!inQuiz)return true;
+  const msg=$('#draft-msg');
+  const name=window._cardName||'';
+  const preview=$('#result-area').style.display==='block';
+  if(!answers.origin&&!name&&!readDraft())return true;
+  try{
+    localStorage.setItem(draftKey(),JSON.stringify({version:1,answers,contractRolls,domainView,name,step:visibleQuestions()[stepIdx]?.id,
+      preview,runtime:preview&&window._cardRuntimeState?window._cardRuntimeState():null}));
+    msg.textContent='草稿已存本机';return true;
+  }catch{msg.textContent='草稿保存失败';return false;}
+}
+function leaveQuiz(){
+  if(writing)return;
+  if(!saveDraft()){toast('无法保存草稿，请检查本机存储');return;}
+  showHome();scrollTo(0,returnY);
+}
+function beginNew(){
+  if(readDraft()&&!confirm('重新创建会替换本机草稿。要放弃原草稿吗？'))return;
+  try{localStorage.removeItem(draftKey());}catch{toast('无法清理旧草稿');return;}
+  startCreate();
+}
+function paintSteps(preview=false){
+  const list=visibleQuestions();
+  $('#wizard').hidden=false;
+  $('#steps').innerHTML=list.map((q,i)=>'<i class="'+(preview||i<=stepIdx?'lit':'')+'"></i>').join('');
+  const q=list[stepIdx];
+  const title=q?String(q.title||'').replace(/^\d+\.\s*/,''):'';
+  $('#wcaption').textContent=preview?'核对角色卡':(title?title+'　':'')+'第 '+(stepIdx+1)+' / '+list.length+' 步';
+  if(!preview&&['weapon','equipment','item'].includes(q?.id)){
+    const f=finance();
+    $('#wcaption').textContent+='　可用额度 '+f.remaining+' · 已借 '+f.usedLoan+' · 利息 '+f.interest+(f.remaining<0?' · ⚠️ 超支 '+(-f.remaining):'');
+  }
+  const ub=$('#undo-change'); if(ub) ub.hidden=!_undoSnap;
+}
+function missing(id){
+  const a=answers;
+  switch(id){
+    case 'origin':return !a.origin?'请选择出身':!a.event?'请选择关键事件':'';
+    case 'domain':{
+      const ds=selectedDomainLabels();
+      if(!ds.length)return '请选择活动领域';
+      if(ds.some(d=>!a.experiences?.[d]))return '请为每个领域选择一条经历';
+      if(a.origin==='老江湖'&&new Set(ds).size!==2)return '老江湖需要两个不同领域';
+      break;
+    }
+    case 'contract':{
+      const n=contractNeeds();
+      if(n.fairy&&!a.contractFairy)return '请选择契约妖精';
+      if(n.god&&!a.contractGod)return '请选择神明';
+      break;
+    }
+    case 'ability':{
+      const pool=computeSysPoolIds();
+      if(pool.length>=2?(a.selectedSysIds||[]).length!==2:finalSysIds().length!==2)return '请选择两个能力系统';
+      break;
+    }
+    case 'connection':if(!a.connection)return '请选择人脉';if(!a.connectionDetail?.trim())return '请填写人脉具体信息';break;
+    case 'role_type':return !a.roleType?'请选择角色类型':!a.clothes?'请选择服装':!a.residence?'请选择住所':'';
+    case 'weapon':if(!a.weaponClass)return '请选择主武器';break;
+    case 'item':if(finance().remaining<0)return '预算超额 '+(-finance().remaining)+' 点，请返回调整购买内容';break;
+  }
+  return '';
+}
+function validateThrough(list,last){
+  for(let i=0;i<=last;i++){
+    const error=missing(list[i].id);
+    if(!error)continue;
+    if(i!==stepIdx){stepIdx=i;render();scrollTo(0,0);}
+    toast(error);
+    const sel=!answers.event&&list[i].id==='origin'?'.child-list':list[i].id==='role_type'?(!answers.roleType?'.role-type-btn':!answers.clothes?'.clothes-btn':'.residence-btn'):null;
+    if(sel)$(sel)?.scrollIntoView({block:'center'});
+    return false;
+  }
+  return true;
+}
+async function publishCard(){
+  if(writing)return;
+  const name=_currentCardName(), uid=_tgUserId();
+  if(name!==name.replace(/[\\/:*?"<>|]/g,'').trim()){toast('姓名不能包含文件名保留符号');return;}
+  if(!name || !name.replace(/[\\/:*?"<>|]/g,'').trim()){ $('#card-name-input').focus();toast('请填写有效的角色姓名');return; }
+  if(!uid){toast('请在 Telegram 内打开角色卡管理');return;}
+  if(Array.from(name).length>40){toast('角色名最多 40 个字符，请缩短姓名');$('#card-name-input').focus();return;}
+  const dup=_myCardsCache.concat(_loadLocal(uid)).filter(c=>c.name===name)[0];
+  if(dup){
+    const brief=(dup.summary||[]).filter(s=>['出身','领域'].includes(String(s.label||'').replace(/[:：]/g,'').trim())).map(s=>s.value).filter(Boolean).join(' · ');
+    const info=[dup.level?'等级 '+dup.level:'',brief].filter(Boolean).join(' · ');
+    if(confirm('已有同名角色「'+name+'」'+(info?'（'+info+'）':'')+'。\n点「确定」打开原卡编辑；点「取消」留在此页改名。')){
+      const i=_myCardsCache.findIndex(c=>c.name===name);
+      showHome();
+      if(i>=0) void openCardRemoteFirst(i);
+    }else{
+      $('#card-name-input').focus();toast('已有同名角色，请换一个名字');
+    }
+    return;
+  }
+  saveDraft();writing=true;
+  try{await copyResult();}catch{toast(inQuiz?'保存失败，已保留当前内容':'已保存到本机，请检查同步状态');}
+  finally{writing=false;}
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.more'))document.querySelectorAll('.actions').forEach(x=>x.hidden=true);
+  if(inQuiz) saveDraft();
+});
+document.addEventListener('input',()=>{if(inQuiz)saveDraft()});
+window.addEventListener('pagehide',()=>{if(inQuiz)saveDraft()});
 function showHome(){
-  _autoSyncResultOnHome();
+  inQuiz=false;_resultDirty=false;
+  $('#wizard').hidden=true;
   $('#result-area').style.display='none';
   $('#quiz-wrap').style.display='none';
   $('#home-view').style.display='block';
@@ -4477,11 +4762,26 @@ function showHome(){
   // 明明刚才已经看到 4 张，一晃又只剩 2 张。
   _renderMyCards(_myCardsCache.length?_myCardsCache:_loadLocal(uid));
 }
-function startCreate(){
+function startCreate(resume=false){
+  returnY=scrollY;
+  const d=resume?readDraft():null;
+  $('#toast').style.opacity=0;
+  inQuiz=true;_resultDirty=false;
+  _undoSnap=null;
+  $('#draft-msg').textContent='';
+  Object.keys(answers).forEach(k=>delete answers[k]);
+  Object.assign(answers,d?.answers||{});
+  domainView=d?.domainView||null;
+  Object.assign(contractRolls,{fairy:null,god:null},d?.contractRolls||{});
+  window._cardName=d?.name||'';
+  window._resultCards=[];window._financeCards=[];
   $('#home-view').style.display='none';
   $('#result-area').style.display='none';
-  stepIdx=0;
+  $('#result-area').innerHTML='';
+  stepIdx=Math.max(0,visibleQuestions().findIndex(q=>q.id===d?.step));
   render();
+  if(d?.preview){restoreState=d.runtime;showResult();}
+  scrollTo(0,0);
 }
 /* 保存时调用：解析命令里的 name/state，同时存完整卡 HTML + payload（0 延迟显示） */
 window._onCardCopied=function(cmd, fullHTML, payload){
@@ -4599,7 +4899,7 @@ async function loadMyCards(){
     // 墓碑要在「云端还返着这张卡」时继续生效：bot 删完到 CDN 更新之间有个窗口，
     // 按队列是否为空来判断就会在这个窗口里把卡又并回来（删了 → 刷新复活 → 过会儿又没了）
     const active=_activeDeleted(uid,remote);
-    const merged=_mergeCards(local, remote, active);
+    const merged=_mergeCards(_loadLocal(uid), remote, active);
     _cardsHint('');
     _saveLocal(uid,merged);
     _renderMyCards(merged);
@@ -4698,7 +4998,7 @@ async function openCardManager(){
   const checkEmpty=manage && uid && !_myCardsCache.length;
   if(checkEmpty) _cardsHint('正在检查已有角色卡…');
   const count=await loadMyCards();
-  if(checkEmpty && count===0 && uid===_tgUserId() && !_myCardsCache.length &&
+  if(checkEmpty && count===0 && !readDraft() && uid===_tgUserId() && !_myCardsCache.length &&
      !_gmMode && !_editMode && $('#home-view').style.display==='block'){
     startCreate();
   }
@@ -4989,7 +5289,7 @@ setInterval(function(){
       if(typeof state.freeEquipLeft==='number') freeEquipLeft=state.freeEquipLeft;
     }
     // 数值框：导出文件允许 localStorage 里用户上次改过的数值覆盖内嵌默认值
-    var numState=lsState||state;
+    var numState=isExport?(lsState||state):state;
     if(numState){
       var nums=numState.nums||numState;
       Object.keys(nums||{}).forEach(k=>{if(byField[k]&&String(nums[k]).trim()!=='') byField[k].value=nums[k];});
