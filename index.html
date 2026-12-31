@@ -2667,6 +2667,7 @@ function _bridgeSuffix(r){
   if(r.add_new&&r.add_new.length) parts.push('新建 '+r.add_new.join('、'));
   if(r.del) parts.push('删除 '+r.del+' 张');
   if(r.ren&&r.ren.length) parts.push('改名 '+r.ren.join('、'));
+  if(r.dups) parts.push('重复操作 '+r.dups+' 条已忽略');
   if(r.stale&&r.stale.length) parts.push('「'+r.stale.join('、')+'」bot 里更新更晚，保留 bot 版本');
   const errs=Array.isArray(r.err)?r.err:[];
   if(errs.length) parts.push(errs[0]);
@@ -2958,10 +2959,15 @@ function _syncFallback(cmd, why){
   if(_execCopy(cmd)) okToasts();
   else _showCopySheet(cmd, (why||'没送达')+hint+'\n剪贴板不可用，只能手动复制');
 }
+/* 操作 ID：随操作一起发到 bot，重复投递 / 超时重试时 bot 按 oid 去重，不重复落库 */
+function _newOpId(){
+  try{ if(window.crypto&&window.crypto.randomUUID) return 'op'+String(window.crypto.randomUUID()).replace(/-/g,'').slice(0,16); }catch(e){}
+  return 'op'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+}
 function _botAddPayload(cmd, ts, extra){
   if(!cmd) return null;
   try{
-    const op={a:'add',cmd:cmd,ts:Math.floor(ts||0)};
+    const op={a:'add',cmd:cmd,ts:Math.floor(ts||0),oid:_newOpId()};
     if(extra) Object.keys(extra).forEach(k=>{ op[k]=extra[k]; });
     const data=JSON.stringify({kind:'card_ops',ops:[op]});
     // 上限跟 bot 侧的 WEBAPP_CMD_MAX 对齐，超了截断没意义，直接退回手动粘贴
@@ -4036,6 +4042,7 @@ function _getPending(uid){
 function _addPending(uid,op){
   try{
     const arr=_getPending(uid);
+    if(op&&typeof op==='object'&&!op.oid) op.oid=_newOpId();   // 操作 ID：重试/重放时 bot 按它去重
     arr.push(op);
     // 不静默丢弃未确认操作：队列再长也全部保留，flush 时按 50 条一批分开发（bot 单条消息上限 50）
     localStorage.setItem(_pendingKey(uid),JSON.stringify(arr));
@@ -4058,6 +4065,11 @@ async function _flushPendingOps(){
   if(!_getPending(uid).length) return false;
   _opsFlushing=true;
   try{
+    // 旧版本留在队列里的操作没有 oid：补发前补上，之后的超时重试同样能去重
+    const seed=_getPending(uid);
+    let filled=false;
+    seed.forEach(o=>{ if(o&&typeof o==='object'&&!o.oid){ o.oid=_newOpId(); filled=true; } });
+    if(filled) localStorage.setItem(_pendingKey(uid),JSON.stringify(seed));
     let sentAny=false, last=null;
     while(true){
       const pending=_getPending(uid);
