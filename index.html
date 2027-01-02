@@ -709,8 +709,11 @@ try {
   <div style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef2ff;border-bottom:1px solid #c7d2fe;">
     <span id="card-full-title" style="flex:1 1 auto;min-width:0;font-weight:700;color:#3730a3;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🧾 角色卡</span>
     <button id="card-full-list" onclick="openCardListSheet()" title="角色卡列表" aria-label="角色卡列表" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 9px;font-size:.9rem;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.2;white-space:nowrap;">📋</button>
-    <button id="card-full-edit" onclick="toggleCardFullEdit()" style="flex:none;border:1px solid #f59e0b;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✎ 编辑角色</button>
     <button onclick="closeCardFull()" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✕ 关闭</button>
+  </div>
+  <div style="background:#fff8eb;font-size:.9rem;text-align:center">
+    <span hidden id="card-save-status" role="status" style="display:inline-block;padding:0 6px;line-height:1.8"></span>
+    <button hidden id="card-discard" onclick="closeCardFull(true)" style="margin:5px;padding:6px">放弃修改</button>
   </div>
   <!-- 角色卡列表：从顶部向下弹出的抽屉，只列名字，一行两张 -->
   <div id="card-list-sheet">
@@ -1547,6 +1550,11 @@ function damageDisplay(out){
   return dmg.replace(/(\d+)(?!.*\d)/,Math.max(0,parseInt(m[1],10)-bonus)+'+'+bonus);
 }
 
+/* 装备「内置武器」解锁的武器定制：选择一种拥有的武器，该武器获得缴械无效与偷袭+2 */
+const BUILTIN_WEAPON_SUB={name:"内置武器",price:0,effect:"该武器获得「缴械无效」，进行「偷袭」相关等级判定时获得「+2」修正值。",desc:"隐藏在体内的武器（由装备「内置武器」解锁）。"};
+function hasBuiltinWeaponEquip(){return (answers.equipments||[]).includes('内置武器');}
+function weaponSubs(w){return w?w.subs.concat(hasBuiltinWeaponEquip()?[BUILTIN_WEAPON_SUB]:[]):[];}
+
 const weaponRecommendations={
   "破局手":["利器","格斗","手枪","圣物"],"护卫者":["利器","手枪","突击步枪","霰弹枪","强化服"],"神枪手":["手枪","突击步枪","霰弹枪","狙击步枪"],
   "暗杀者":["利器","格斗","手枪","狙击步枪"],"魔术师":["法杖","圣物","强化服"],"妖术师":["法杖","祸鞭","诱惑"],
@@ -1718,6 +1726,14 @@ function sanitize(){
   if(answers.weaponClass&&!recs.includes(answers.weaponClass)){delete answers.weaponClass;delete answers.weaponSub;}
   const pool=computeSysPoolIds();
   if(pool.length<2){delete answers.selectedSysIds;return;}
+  // 去掉「内置武器」装备后，同步清掉由它解锁的「内置武器」定制
+  if(!hasBuiltinWeaponEquip()){
+    ['weaponSub','weaponSub2'].forEach(k=>{
+      if(!Array.isArray(answers[k])||!answers[k].includes('内置武器')) return;
+      answers[k]=answers[k].filter(n=>n!=='内置武器');
+      if(!answers[k].length) delete answers[k];
+    });
+  }
   delete answers.extraSysIds;
   if(answers.selectedSysIds){
     answers.selectedSysIds=answers.selectedSysIds.filter(id=>pool.includes(id));
@@ -1729,8 +1745,8 @@ function syncWeapons(){
     const w=weaponData.find(x=>x.name===answers[ck]);
     if(!w) return null;
     const chosen=answers[sk]||[];
-    // 按 w.subs 原始顺序取选中的定制，保证展示/计价顺序稳定
-    const subs=w.subs.filter(s=>chosen.includes(s.name));
+    // 按可选定制列表（含装备解锁的「内置武器」）原始顺序取选中的定制，保证展示/计价顺序稳定
+    const subs=weaponSubs(w).filter(s=>chosen.includes(s.name));
     const eff=parseCustomEffects(w,subs);
     return {className:w.name,range:eff.range,damage:eff.damage,damageBonus:eff.damageBonus,upkeep:w.cost,note:eff.note,
             subs:subs.map(s=>({name:s.name,price:s.price,effect:s.effect,desc:s.desc,changes:parseCustomEffects(w,[s]).changes})),
@@ -1888,7 +1904,7 @@ function pick(key,value){
       // 找到该定制的价格用于预算校验
       const cls=key==='weaponSub'?'weaponClass':'weaponClass2';
       const w=weaponData.find(x=>x.name===answers[cls]);
-      const sub=w&&w.subs.find(s=>s.name===value);
+      const sub=w&&weaponSubs(w).find(s=>s.name===value);
       const price=sub?sub.price:0;
       if(finance().remaining<price){toast('信用点不足，无法选择该定制');return;}
       a.push(value);
@@ -2165,14 +2181,15 @@ function renderWeapon(){
   const main=answers.weaponClass?weaponData.find(w=>w.name===answers.weaponClass):null;
   let h=creditHeaderHtml(f);
   if(f.free) h+=hint(`🔫 最佳拍档：枪械定制合计前 ${f.free} 点已免费（该部分不支付维护费）。`);
+  if(hasBuiltinWeaponEquip()) h+=hint('🦾 已装备「内置武器」：可选定制里新增「内置武器」（价格 0），可给任一武器选择。');
   h+=section('⚔️ 主武器大类（仅限推荐武器）');
   if(doms.length) h+=`<div class="hint" style="margin-top:0;color:var(--warn);font-weight:bold;">💡 根据领域【${doms.join('、')}】，推荐：${recs.join('、')}</div>`;
   h+=grid(weaponData.filter(w=>recs.includes(w.name)).map(w=>btn(answers.weaponClass===w.name,w.name,`pick('weaponClass','${w.name}')`,'recommended')).join(''),'weapon-grid');
-  const mainSubs=main?main.subs.filter(s=>(answers.weaponSub||[]).includes(s.name)):[];
+  const mainSubs=main?weaponSubs(main).filter(s=>(answers.weaponSub||[]).includes(s.name)):[];
   h+=`<div class="body-preview-box ${main?'visible':''}">${main?weaponInfoHtml(main,mainSubs):''}</div>`;
   if(main){
     h+=section(`🔍 ${main.name} 武器定制（按预算多选，可不选）`);
-    h+=grid(main.subs.map(s=>subBtn(s,(answers.weaponSub||[]).includes(s.name),`pick('weaponSub','${s.name}')`)).join(''),'weapon-grid');
+    h+=grid(weaponSubs(main).map(s=>subBtn(s,(answers.weaponSub||[]).includes(s.name),`pick('weaponSub','${s.name}')`)).join(''),'weapon-grid');
   }
   if(main){
     h+=`<hr style="margin:24px 0;border:none;border-top:1px dashed #cbd5e1;">`;
@@ -2180,11 +2197,11 @@ function renderWeapon(){
     if(answers.weaponClass2) h+=`<div style="margin-bottom:10px;"><button class="nav-btn secondary" style="padding:4px 12px;font-size:.85rem;" onclick="clearWeapon2()">❌ 清除副武器（保留50奖励）</button></div>`;
     h+=grid(weaponData.map(w=>btn(answers.weaponClass2===w.name,w.name,`pick('weaponClass2','${w.name}')`)).join(''),'weapon-grid');
     const w2=answers.weaponClass2?weaponData.find(w=>w.name===answers.weaponClass2):null;
-    const subs2=w2?w2.subs.filter(s=>(answers.weaponSub2||[]).includes(s.name)):[];
+    const subs2=w2?weaponSubs(w2).filter(s=>(answers.weaponSub2||[]).includes(s.name)):[];
     h+=`<div class="body-preview-box ${w2?'visible':''}">${w2?weaponInfoHtml(w2,subs2):''}</div>`;
     if(w2){
       h+=section(`🔍 ${w2.name} 武器定制（按预算多选，可不选）`);
-      h+=grid(w2.subs.map(s=>subBtn(s,(answers.weaponSub2||[]).includes(s.name),`pick('weaponSub2','${s.name}')`)).join(''),'weapon-grid');
+      h+=grid(weaponSubs(w2).map(s=>subBtn(s,(answers.weaponSub2||[]).includes(s.name),`pick('weaponSub2','${s.name}')`)).join(''),'weapon-grid');
     }
   }
   return h;
@@ -2686,7 +2703,8 @@ async function _hubCall(method, path, body, opts){
     const isLocal=/^http:\/\/127\.0\.0\.1/.test(bases[i]);
     const j=await _hubFetchJson(bases[i]+path, method, body, initData, isLocal?localTimeout:timeout);
     if(j){
-      if(j.ok) return j;
+      // Hub 用 HTTP 200 返回重名和版本冲突。已有明确结果时禁止向另一地址重放。
+      if(j.ok || (!j._http && (j.ok===0 || j.ok===false)) || j.code==='persist_failed') return j;
       const st=j.httpStatus||0;
       if(st===401||j.code==='bad_auth') return j;
       if(st&&st<500&&st!==404&&st!==408) return j;
@@ -2735,7 +2753,7 @@ function _absorbServerCard(uid, card){
   const rec=_hydrateServerCard(card);
   const list=_loadLocal(uid);
   let i=rec.id?list.findIndex(function(c){return c&&c.id===rec.id;}):-1;
-  if(i<0&&rec.name) i=list.findIndex(function(c){return c&&c.name===rec.name;});
+  if(i<0&&rec.name) i=list.findIndex(function(c){return c&&(!rec.id||!c.id)&&c.name===rec.name;});
   if(i>=0){ rec._dirty=false; list[i]=Object.assign({},list[i],rec); }
   else { rec._dirty=false; list.push(rec); i=list.length-1; }
   _saveLocal(uid,list);
@@ -3122,105 +3140,96 @@ async function copyResult(){
   toast('⚠️ 已保存到本机，云端同步失败：'+((res&&res.err)||'网络异常')+'（稍后自动重试）', 5000);
 }
 
-/* ============ 卡片墙当前卡双向同步（数值输入自动保存 / ✓完成 均可触发）============
-   作用对象是当前正在看的这张卡（不是建卡结果页）：
-     · bot 更新更晚 → 拉取数值，重建卡片视图；
-     · 本地更新更晚 / bot 没有 → 按 state+roll 重建指令推给 bot（老卡没有 roll 就带 kr=1，别清空 bot 的检定项）。
-   silent=true 时进度/成功提示全部吞掉，只有真失败才提示，做到数值改完无感同步。 */
-let _cardViewName='', _cardViewId='';
-let _wallSyncBusy=false, _wallSyncQueued=null;
-async function syncCardFromWall(opts){
-  // 连续改数值会连发保存：同一时刻只跑一个同步，后来者合并成最后一次，避免互相盖时间戳
-  if(_wallSyncBusy){ _wallSyncQueued=opts||{}; return; }
-  _wallSyncBusy=true;
-  try{ await _doSyncCardFromWall(opts||{}); }
-  finally{
-    _wallSyncBusy=false;
-    const next=_wallSyncQueued; _wallSyncQueued=null;
-    if(next) void syncCardFromWall(next);
-  }
+/* 详情编辑以打开时的 uid、卡 ID 和修订号为准。后台刷新不能替换编辑基线。 */
+let _cardViewName='', _cardViewId='', _editor=null, _opening=0, _leaving=false;
+function _editStatus(text, failed=false){
+  const el=$('#card-save-status');
+  if(el){ el.textContent=text; el.hidden=!text; el.style.color=failed?'#992e24':'#425678'; }
+  const cancel=$('#card-discard');
+  if(cancel) cancel.hidden=!failed;
 }
-/* 单张卡自动保存同步（v3）：读 iframe 数值 → 合并进本地记录 → 一次 POST /card。
-   服务端 rev 校验防普通用户覆盖别人更新；GM 修改任意成员卡直接生效；
-   成功/冲突都更新本机缓存并刷新卡片墙，失败标 _dirty 自动重试。 */
-async function _doSyncCardFromWall(opts){
-  const silent=!!opts.silent, retry=Math.max(0,Number(opts.retry)||0);
-  const note=m=>{ if(!silent) toast(m); };
-  const again=()=>{ if(silent&&retry<2) setTimeout(function(){ void syncCardFromWall({silent:true,retry:retry+1}); },3000); };
-  const name=_cardViewName, cid=_cardViewId;
-  const uid=_cardOwner();          // GM 模式里这张卡属于成员，本地/推送都按 TA 走
-  if((!name&&!cid)||!uid){ note('先打开一张角色卡'); return; }
-  const list=_loadLocal(uid);
-  let i=cid?list.findIndex(c=>c&&c.id===cid):-1;
-  if(i<0) i=list.findIndex(c=>c&&c.name===name);
-  if(i<0){ if(!silent) toast('⚠️ 找不到这张卡的本地记录，请关掉重开卡片墙'); return; }
-  const rec=list[i];
-
-  /* 1) 卡片视图里改过的数值先落到记录 */
-  let frameNums={};
+function _editError(message){
+  _editStatus(message+'。修改仍在本页，请修正或重试关闭。',true);
+  return false;
+}
+async function _writeEditor(session){
+  const w=_cardFrame()?.contentWindow;
+  if(!w?.yu7Snapshot) return true; // 加载中尚不可编辑
+  const d=w.yu7Snapshot();
+  if(!d){ _editStatus(''); return true; }
+  const {uid,card}=session;
+  const name=d.name;
+  if(!name || /[\\/:*?"<>|]/.test(name) || Array.from(name).length>40)
+    return _editError('请填写 1–40 字的有效姓名，不能含文件名保留符号');
+  if(name!==card.name && _loadLocal(uid).some(c=>c&&c.id!==card.id&&c.name===name))
+    return _editError('已有同名角色');
+  if(!card.id || !card.state || !Object.keys(card.state).length)
+    return _editError('缺少角色标识或数值，请重新打开完整卡');
+  const nums=_readNums(w.document);
+  const state=_applyNumsToState(card.state,nums);
+  const rec={...card,name,state,frag:_patchFragNums(d.frag,nums),runtime:{...card.runtime,...d.runtime}};
+  if(state['等级']!==undefined) rec.level=state['等级'];
+  if(state['信用点']!==undefined) rec.credit=state['信用点'];
+  _editStatus('正在保存…');
+  const result=await _hubSaveCard(uid,rec,{baseRev:card.rev||0,timeout:8000});
+  if(!result?.ok || result.card?.id!==card.id){
+    if(result?.conflict) return _editError('云端版本已变化，请复制修改后放弃本次编辑并重新打开');
+    return _editError(result?.err||'保存失败');
+  }
+  const saved=result.card;
+  session.card=saved;
+  w.yu7Saved(d.key);
+  if(card.name!==saved.name){
+    _addDeleted(uid,card.name);
+    _dropDeleted(uid,saved.name);
+  }
+  _absorbServerCard(uid,saved);
+  _cardViewName=saved.name;
+  const mine=uid===_tgUserId();
+  $('#card-full-title').textContent=(mine?'🧾 ':'👥 ')+saved.name;
+  if(mine) _renderMyCards(_loadLocal(uid));
+  else _refreshGmIfOpen();
+  _editStatus('');
+  return true;
+}
+async function syncCardFromWall(background=false){
+  const session=_editor;
+  if(!session) return true;
+  if(background){
+    // 数值防抖不能把姓名编辑到一半的中间值推上云端。
+    const input=_cardFrame()?.contentDocument?.getElementById('card-name-input');
+    if(input && input.value.trim()!==session.card.name) return false;
+  }
+  if(session.pending){
+    session.again=true;
+    return session.pending;
+  }
+  session.pending=(async()=>{
+    do{
+      session.again=false;
+      if(!await _writeEditor(session)) return false;
+    }while(session.again);
+    return true;
+  })().catch(()=>_editError('无法确认保存结果')).finally(()=>{session.pending=null;});
+  return session.pending;
+}
+// 切卡或关闭之前冻结输入，等待正在进行的提交，再读取最后一笔输入。
+async function _leaveEditor(discard=false){
+  if(_leaving) return false;
+  if(!_editor) return true;
+  if(discard && !confirm('放弃尚未保存的修改并关闭？')) return false;
+  _leaving=true;
+  const frame=_cardFrame();
+  frame.inert=true;
   try{
-    const f=_cardFrame();
-    const doc=f&&f.contentDocument;
-    if(doc) frameNums=_readNums(doc);
-  }catch(e){}
-  if(Object.keys(frameNums).length){
-    rec.state=_applyNumsToState(rec.state,frameNums);
-    rec.frag=_patchFragNums(rec.frag||'',frameNums);
-    rec.runtime=Object.assign({},rec.runtime||{});
-    rec.runtime.nums=Object.assign({},rec.runtime.nums||{},frameNums);
-    if(rec.state['等级']!==undefined) rec.level=rec.state['等级'];
-    if(rec.state['信用点']!==undefined) rec.credit=rec.state['信用点'];
-  }
-  if(_cardViewName) rec.name=_cardViewName;
-  if(_cardViewId && !rec.id) rec.id=_cardViewId;
-  if(!rec.id) rec.id=_newCardId();
-
-  /* 2) 老卡可能只有 frag 没有 state：空 state 推上去会把云端数值全清掉，宁可拦下 */
-  const hasState=!!(rec.state&&Object.keys(rec.state).length);
-  if(!hasState){
-    if(!silent) toast('⚠️ 这张卡还没有数值记录，改一下数值就会自动保存同步，避免把数值清空');
-    return;
-  }
-  list[i]=rec;
-  _saveLocal(uid,list);
-  note('☁️ 同步中…');
-
-  /* 3) 一次 POST 落库（服务端本地落盘 + version+1 广播长轮询） */
-  const res=await _hubSaveCard(uid, rec, {baseRev:rec.rev||0, timeout:8000});
-  if(res&&res.ok&&res.card){
-    _absorbServerCard(uid, res.card);
-    _cardViewName=res.card.name||_cardViewName;
-    _cardViewId=res.card.id||_cardViewId;
-    if(uid===_tgUserId()) _renderMyCards(_loadLocal(_tgUserId()));
-    else _refreshGmIfOpen();
-    note('✅ 已同步');
-    return;
-  }
-  if(res&&res.conflict){
-    if(res.card){
-      _absorbServerCard(uid, res.card);
-      const nl=_loadLocal(uid);
-      const ni=nl.findIndex(function(c){return c&&c.id===res.card.id;});
-      _cardViewName=res.card.name||_cardViewName;
-      _cardViewId=res.card.id||_cardViewId;
-      if(uid===_tgUserId()) _renderMyCards(nl);
-      else _refreshGmIfOpen();
-      try{ if(ni>=0) _showCardDetail(ni, uid, nl); }catch(e){}
-      toast('⚠️ 云端已更新，已载入最新版本，请核对后再修改');
-    } else {
-      toast('⚠️ 这张卡已在云端被删除');
-    }
-    return;
-  }
-  /* 4) 失败：保留本地并标 dirty，自动重试 */
-  rec._dirty=true;
-  list[i]=rec;
-  _saveLocal(uid,list);
-  _scheduleDirtyRetry();
-  if(silent){ again(); return; }
-  toast('⚠️ 同步失败：'+((res&&res.err)||'网络异常')+'（已保存到本机，稍后自动重试）', 5000);
+    if(discard){
+      if(_editor.pending) await _editor.pending;
+    }else if(!await syncCardFromWall()) return false;
+    _editor=null;
+    _editStatus('');
+    return true;
+  }finally{ frame.inert=false; _leaving=false; }
 }
-
 /* ============ HKTRPG Bot 角色卡指令生成 ============ */
 const HK_DICE='2D6';
 const HK_KARMA_SKILLS=['交涉','运动','察觉','潜行','情报','幸运'];
@@ -3294,8 +3303,10 @@ function extractModifiers(text,out){
   const modsOf=str=>[...String(str).matchAll(MOD_RE)].map(m=>m[1]);
   const pickMod=(mods,i)=>mods.length===1?mods[0]:(mods[i]||mods[mods.length-1]);
   if(!Array.isArray(out.condMods)) out.condMods=[];
-  const src=String(source||'').trim();
   const pushCond=(target,kind,mod,s)=>{
+    const label=String(source||'').trim();
+    const custom=label==='武器定制' && /定制\s*[:：]\s*(.{1,40}?)\s*效果\s*[:：]/.exec(s);
+    const src=custom?custom[1].trim():label;
     const t=String(target||'').trim();
     if(!t||!mod||HK_NOT_SKILL.test(t)) return;
     if(out.condMods.some(x=>x&&x.source===src&&x.target===t&&x.kind===kind&&x.mod===String(mod)&&x.condition===s)) return;
@@ -3431,7 +3442,7 @@ function buildHKTRPGCommand(){
   const state=[];
   const S=(k,v)=>state.push(hkSafe(k)+':'+hkSafe(v));
   const skillKeys=[...HK_KARMA_SKILLS,...Object.keys(out.skills).filter(k=>k&&!HK_KARMA_SKILLS.includes(k))];
-  S('属性',n.attr); S('等级',n.level); S('业力',n.karma);
+  S('属性',n.attr); S('等级',n.level); S('业力',n.karma); S('优势',0); S('重启',0);
   S('耐力',n.stamina+'/'+n.staminaMax); S('信用点',n.credit); S('维护费',n.upkeep);
   S('贷款',n.loan+'/'+n.loanLimit); S('利息',n.interest);
   skillKeys.forEach(k=>{
@@ -3881,38 +3892,6 @@ function _migrateCardsToData(uid){
   });
   if(changed) _saveLocal(uid,list);
 }
-/* 卡片模板里点保存：把最新面板与数值写回卡片墙。
-   全屏卡顶栏已无「☁️ 同步」按钮：点「✓ 完成」保存后自动推送这次改动。 */
-window.addEventListener('message',function(e){
-  const d=e.data;
-  if(!d || d.type!=='yu7-card-save') return;
-  const uid=_cardOwner();
-  if(!uid || !d.name) return;
-  const viewId=_cardViewId||'';
-  const oldViewName=_cardViewName||'';
-  let renamedFrom='';
-  // 按 id 认卡（名字只是卡里的「角色姓名」，改了姓名还是同一张卡）
-  const list=_loadLocal(uid).map(function(c){
-    if(!c) return c;
-    const hit=(viewId&&c.id===viewId)||c.name===d.name||(oldViewName&&c.name===oldViewName);
-    if(!hit) return c;
-    if(c.name && c.name!==d.name && !renamedFrom) renamedFrom=c.name;
-    return Object.assign({},c,{name:d.name,frag:d.frag,runtime:d.runtime,hasFull:true,
-      updated_at:Math.floor(Date.now()/1000)});
-  });
-  _saveLocal(uid,list);
-  if(renamedFrom){
-    // 卡里改了姓名 → 外墙名字跟着变（外部名就是内部名），并把改名带给 bot（id 不变）
-    _cardViewName=d.name;
-    _addDeleted(uid,renamedFrom);   // 旧名立墓碑，防止对账把旧名那张又加回来
-    _dropDeleted(uid,d.name);       // 新名若有旧墓碑要撤掉，否则这张卡会被自己挡成「已删除」
-    // 改名随本次 /card 保存一起提交（同一 id 改 name），无需旧 pending 队列
-  }
-  _renderMyCards(_loadLocal(_tgUserId()));   // 只刷新自己的卡墙；GM 模式会自动转去渲染成员
-  // 自动同步：iframe 里的数值已写回本地，直接走双向推送（拉取已由 openCardRemoteFirst 在开卡时做过）
-  // 数值输入触发的保存带 auto 标记，这里统一静默：不弹绿色同步框，只在真失败时提示
-  try{ void syncCardFromWall({silent:true}); }catch(e){}
-});
 /* 单张完整卡 HTML 单独存，key 按 uid+卡名，避免主索引过大 */
 function _cardHtmlKey(uid,name){ return 'yu7_card_html_'+uid+'_'+encodeURIComponent(name); }
 function _saveCardHtml(uid,name,html){
@@ -4156,8 +4135,6 @@ function _showFullCardError(c, ownerUid){
     +'<div style="color:#991b1b;font-size:.86rem;line-height:1.7;margin-top:8px;">'
     +escCardText(nm)+' 的完整数据暂时无法读取，可能是网络异常或同步尚未完成。<br>'
     +'请关闭后重新点开该角色。若持续失败，请检查卡片同步状态。</div></div></body></html>';
-  const eb=$('#card-full-edit'); if(eb) eb.style.display='none';
-  _syncCardEditBtn(false);
   if(!box) return;
   if(_cardBlobUrl){ try{URL.revokeObjectURL(_cardBlobUrl);}catch(e){} }
   _cardBlobUrl=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
@@ -4185,15 +4162,18 @@ async function openCardRemoteFirst(i){
 /* 严格开卡：必须先拿到云端完整卡才渲染；没有就报错，绝不显示半成品。
    拿到后把线上卡写回本地缓存（本机只是镜像，云端才是真源）。 */
 async function _openRemoteCard(uid, idx, fallback){
+  if(!await _leaveEditor()) return;
+  const request=++_opening;
   const list0=_loadLocal(uid);
   const rec0=(fallback&&fallback.id?fallback:null)||list0[idx]||fallback||{};
   const cid=rec0.id||'';
   _showCardLoading();                                  // 先给个转圈，不画半成品
   const remote=cid?await _requestFullCard(uid,cid):null;
+  if(request!==_opening) return;
   if(!remote||!remote.frag){ _showFullCardError(rec0,uid); return; }
   const list=_loadLocal(uid);
   let k=cid?list.findIndex(function(x){return x&&x.id===cid;}):-1;
-  if(k<0) k=list.findIndex(function(x){return x&&x.name===(remote.name||rec0.name);});
+  if(k<0) k=list.findIndex(function(x){return x&&!x.id&&x.name===(remote.name||rec0.name);});
   const merged=Object.assign({},(k>=0?list[k]:{}),rec0,remote,
     {id:remote.id||cid||'',_local:false,hasFull:true});
   if(k<0){ list.push(merged); k=list.length-1; } else { list[k]=merged; }
@@ -4204,8 +4184,6 @@ async function _openRemoteCard(uid, idx, fallback){
 /* 加载中：一个转圈提示，明确「正在读云端完整卡」，没有可编辑内容 */
 function _showCardLoading(){
   const box=$('#card-full-view');
-  const eb=$('#card-full-edit'); if(eb) eb.style.display='none';
-  _syncCardEditBtn(false);
   if(!box) return;
   const html='<!doctype html><html><head><meta charset="utf-8">'
     +'<meta name="viewport" content="width=device-width,initial-scale=1"></head>'
@@ -4263,7 +4241,7 @@ function _showCardDetail(idx, ownerUid, listOverride){
   // 直接走底部「完整卡还没同步」提示 + 重新拉取；线上真卡由后台静默拉取顶上。
   if(c.frag){
     if(uid){
-      const list=_loadLocal(uid).map(x=>x.name===c.name
+      const list=_loadLocal(uid).map(x=> (c.id?x.id===c.id:x.name===c.name)
         ? Object.assign({},x,{frag:c.frag,runtime:c.runtime,hasFull:true}) : x);
       _saveLocal(uid,list);
       _delCardHtml(uid,c.name);   // 数据化后不再需要每卡大 HTML
@@ -4288,26 +4266,26 @@ function _showCardDetail(idx, ownerUid, listOverride){
     _cardBlobUrl=URL.createObjectURL(blob);
     $('#card-full-title').textContent=(mine?'🧾 ':'👥 ')+(c.name||'角色卡');
     const f=box.querySelector('iframe');
+    _editor={uid,card:c,pending:null,again:false};
     f.src=_cardBlobUrl;
     // 必须用 flex 才会让 iframe 的 flex:1 生效；block 下 iframe 退回默认 150px 高
     box.style.display='flex';
-    _syncCardEditBtn(false);
-    const eb0=$('#card-full-edit'); if(eb0) eb0.style.display='';   // 有真卡才放出编辑按钮
     if(migrated) _renderMyCards(_myCardsCache);
     return;
   }
   // 没有完整卡 → 严格报错，绝不渲染半成品（开卡入口应先拿到线上完整卡）
   _showFullCardError(c, uid);
 }
-function closeCardFull(){
+async function closeCardFull(discard=false){
   closeCardListSheet();
+  if(!await _leaveEditor(discard)) return;
+  ++_opening;
+  _cardViewName=_cardViewId='';
   _cardOwnerUid='';
   const box=$('#card-full-view');
   if(box) box.style.display='none';
   const f=box&&box.querySelector('iframe'); if(f) f.src='';
   if(_cardBlobUrl){ try{URL.revokeObjectURL(_cardBlobUrl);}catch(e){} _cardBlobUrl=null; }
-  const eb=$('#card-full-edit'); if(eb) eb.style.display='';
-  _syncCardEditBtn(false);
 }
 /* ===== 顶栏「📋」：从顶部向下弹出的角色卡列表（只列名字，一行两张） ===== */
 /* 全屏卡顶栏「📋」：
@@ -4440,39 +4418,10 @@ async function _gmOpenCardById(uid, cid, name){
   const fallback=(k0>=0?list0[k0]:{id:cid||'',name:name||'',state:{},roll:{},notes:''});
   await _openRemoteCard(uid, k0, fallback);
 }
-/* ===== 顶栏「✎ 编辑 / ✓ 完成」：控制 iframe 内 #result-area.card-editing ===== */
-let _cardEditing=false;
 function _cardFrame(){
   const box=$('#card-full-view');
   return box?box.querySelector('iframe'):null;
 }
-function _syncCardEditBtn(on){
-  _cardEditing=!!on;
-  const b=$('#card-full-edit');
-  if(!b) return;
-  b.textContent=on?'✓ 完成':'✎ 编辑角色';
-  b.style.background=on?'#f59e0b':'#fffbeb';
-  b.style.color=on?'#fff':'#b45309';
-  b.style.borderColor='#f59e0b';
-}
-function toggleCardFullEdit(){
-  const f=_cardFrame();
-  const next=!_cardEditing;
-  let done=false;
-  try{
-    const w=f&&f.contentWindow;
-    if(w&&typeof w.yu7SetEditing==='function'){ w.yu7SetEditing(next); done=true; }
-  }catch(e){}
-  if(!done){
-    // 跨文档直接调用失败时退回消息通道，iframe 内会监听 yu7-edit-toggle
-    try{ f.contentWindow.postMessage({type:'yu7-edit-toggle',on:next},'*'); }catch(e){}
-  }
-  _syncCardEditBtn(next);
-}
-window.addEventListener('message',function(e){
-  const d=e.data;
-  if(d&&d.type==='yu7-edit-state') _syncCardEditBtn(!!d.on);
-});
 /* ===== 卡片管理：只有删除。角色卡的名字就是卡里的「角色姓名」，
    不再有独立的外部名字，所以首页编辑模式没有重命名入口（要改就进卡里改姓名）。 ===== */
 let _cardAction={mode:'',idx:-1};
@@ -5096,13 +5045,13 @@ setInterval(function(){
   var FIELD_LABELS={level:'等级',karma:'业力',stamina:'耐力',staminaMax:'耐力上限',credit:'信用点',upkeep:'维护费',loan:'贷款',loanLimit:'贷款额度',interest:'利息'};
   var CONTEXTS={
     ability:{title:'添加能力（仅已选能力系统）',list:'abilities'},
-    custom:{title:'添加定制（仅已选武器）',list:'customs'},
+    custom:{title:'添加定制',list:'customs'},
     equipment:{title:'添加装备',list:'equipments'},
     item:{title:'添加道具（消耗品，不计维护费）',list:'items'},
     contract:{title:'添加契约',list:'contracts'},
     connection:{title:'添加人脉',list:'connections'}
   };
-  var BASE_MSG='数值改完自动保存同步，无需点完成；点「✎ 编辑」可新增内容。';
+  var BASE_MSG=document.body.getAttribute('data-card-view')==='1'?'可直接编辑，关闭或切卡时自动保存。':'点「✎ 编辑」可新增内容。';
   var esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   var numOnly=s=>{var m=String(s).match(/-?\d+(?:\.\d+)?/);return m?m[0]:'0';};
   var hash=s=>{var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -5110,7 +5059,44 @@ setInterval(function(){
     var v=numOnly(val),label=FIELD_LABELS[field]||field;
     return '<input type="number" class="num-input" inputmode="decimal" data-field="'+field+'" data-default="'+esc(v)+'" value="'+esc(v)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="width:'+Math.max(2.6,v.length+0.7)+'ch">';
   };
-  var DATA=null,OPTIONS={},SELECTED_WEAPONS=[],KEY='',inputs=[],byField={},added=[],confirmed=[],freeCustomLeft=0,freeEquipLeft=0,activeCtx=null,msgTimer=null,autoSaveTimer=null,boundSet=new WeakSet();
+  var DATA=null,OPTIONS={},SELECTED_WEAPONS=[],KEY='',inputs=[],byField={},added=[],confirmed=[],freeCustomLeft=0,freeEquipLeft=0,activeCtx=null,activeWeapon='',msgTimer=null,autoSaveTimer=null,boundSet=new WeakSet();
+  var BUILTIN_CUSTOM={name:'内置武器',price:0,effect:'该武器获得「缴械无效」，进行「偷袭」相关等级判定时获得「+2」修正值。',desc:'隐藏在体内的武器（由装备「内置武器」解锁）。',gun:false,applied:['缴械无效','偷袭+2']};
+  /* 装备「内置武器」→ 可选定制里额外出现 [内置武器]（和普通定制同一条流程） */
+  function hasBuiltinEquip(){
+    try{
+      if(added.concat(confirmed).some(function(r){return r.tab==='equipment'&&r.item&&r.item.name==='内置武器';})) return true;
+      var rows=[].slice.call(document.querySelectorAll('#result-area .equip-row'));
+      return rows.some(function(row){
+        var b=row.querySelector('b');
+        var lab=b?String(b.textContent||'').replace(/[:：\s]/g,''):'';
+        var st=row.querySelector('strong');
+        var nm=st?String(st.textContent||'').trim():'';
+        if(lab==='装备名'&&nm==='内置武器') return true;
+        var cell=row.querySelector('.weapon-cell');
+        var t=cell?String(cell.textContent||'').replace(/\s+/g,''):'';
+        return t.indexOf('装备名:内置武器')===0||t.indexOf('装备名：内置武器')===0;
+      });
+    }catch(e){return false;}
+  }
+  function weaponNameOfBlock(block){
+    if(!block) return '';
+    var c=block.querySelector('.weapon-row .weapon-cell');
+    if(!c) return '';
+    return String(c.textContent||'').replace(/^\s*武器名\s*[:：]\s*/,'').trim();
+  }
+  function domHasBuiltinOnWeapon(name){
+    try{
+      var bs=[].slice.call(document.querySelectorAll('#result-area .weapon-block'));
+      return bs.some(function(b){
+        var c=b.querySelector('.weapon-row .weapon-cell');
+        var nm=c?String(c.textContent||'').replace(/^武器名[:：]\s*/,'').trim():'';
+        if(nm!==name) return false;
+        return [].slice.call(b.querySelectorAll('.weapon-custom-item')).some(function(row){
+          return String(row.textContent||'').indexOf('内置武器')>=0;
+        });
+      });
+    }catch(e){return false;}
+  }
 
   /* 布局改版后的老片段迁移：frag 是持久 DOM，格子顺序还是旧的，这里就地重排成新结构 */
   function normalizeCardRows(box){
@@ -5237,12 +5223,17 @@ setInterval(function(){
         anchor.parentNode.insertBefore(title,anchor);
       }
     }
-    // 武器标题 + 定制添加按钮
-    var weaponTitle=box.querySelector('.weapon-section-title');
-    if(weaponTitle&&!weaponTitle.querySelector('.section-add-btn')){
-      weaponTitle.classList.add('with-add');
-      weaponTitle.appendChild(addBtn('custom','添加定制','section-add-btn'));
-    }
+    // 每把武器的「定制」栏右侧挂自己的「添加定制」按钮（主武器/副武器各管各的）
+    [].slice.call(box.querySelectorAll('.weapon-block')).forEach(function(block){
+      var ct=block.querySelector('.weapon-custom-title');
+      if(!ct||ct.querySelector('[data-add-context="custom"]')) return;
+      var wn=weaponNameOfBlock(block);
+      if(!wn) return;
+      var b=addBtn('custom','添加定制','section-add-btn custom-add-btn');
+      b.setAttribute('data-add-weapon',wn);
+      b.style.marginLeft='auto';
+      ct.appendChild(b);
+    });
     // 人脉标题 + 人脉添加按钮（人脉已改为展开行，按钮挂在区块标题上）
     var connTitle=box.querySelector('.conn-section-title');
     if(!connTitle){
@@ -5286,7 +5277,7 @@ setInterval(function(){
     if(!box.querySelector('.card-runtime-bar')){
       var bar=document.createElement('div');bar.className='card-runtime-bar';
       var msgSpan=document.createElement('span');msgSpan.id='add-msg';msgSpan.textContent=BASE_MSG;
-      // 保存已并入「✎ 编辑 → ✓ 完成」，底部不再放保存按钮
+      // 详情直接编辑，关闭或切卡时提交。
       bar.appendChild(msgSpan);box.appendChild(bar);
     }
     // 老卡片片段里可能存着旧的「保存」按钮、旧文案甚至重复的底部栏，这里一并清理
@@ -5296,12 +5287,12 @@ setInterval(function(){
       var m=b.querySelector('#add-msg');
       if(!m){
         m=document.createElement('span');m.id='add-msg';m.textContent=BASE_MSG;b.appendChild(m);
-      }else if(m.textContent.indexOf('数值可直接修改')>=0){
+      }else{
         m.textContent=BASE_MSG;
       }
     });
     // 姓名右侧「✎ 编辑」开关：只有打开它，各栏目的「添加」按钮才出现
-    // 卡片视图（全屏查看层）已把「编辑」上移到顶栏，箱体里不再重复出现
+    // 全屏卡默认可编辑，移除旧卡内残留的开关。
     var isCardView=document.body.getAttribute('data-card-view')==='1';
     if(isCardView){
       [].slice.call(box.querySelectorAll('.card-edit-toggle')).forEach(function(t){
@@ -5417,27 +5408,12 @@ setInterval(function(){
     var box=document.getElementById('result-area');
     return !!(box&&box.classList.contains('card-editing'));
   };
-  // 由顶栏（父页面）调用；on 省略时切换
   window.yu7SetEditing=function(on){
-    var box=document.getElementById('result-area');
-    if(!box) return false;
-    var next=(typeof on==='boolean')?on:!box.classList.contains('card-editing');
-    applyEditing(next);
-    if(next){
-      msg('编辑模式：点各栏右侧「添加」即可新增');
-    }else if(document.body.getAttribute('data-card-view')==='1'){
-      clearTimeout(autoSaveTimer);          // 数值已由输入自动保存，这里只补一次最终写回，不重复弹提示
-      saveCard(true);
-    }else{
-      msg('已退出编辑');
-    }
-    try{ window.parent.postMessage({type:'yu7-edit-state',on:next},'*'); }catch(e){}
+    if(document.body.getAttribute('data-card-view')==='1') return applyEditing(true);
+    const next=applyEditing(typeof on==='boolean'?on:!window.yu7IsEditing());
+    msg(next?'点各栏右侧「添加」即可新增':'已退出编辑');
     return next;
   };
-  window.addEventListener('message',function(e){
-    var d=e.data||{};
-    if(d.type==='yu7-edit-toggle') window.yu7SetEditing(typeof d.on==='boolean'?d.on:undefined);
-  });
 
   function getNum(f){return parseFloat(byField[f]&&byField[f].value)||0;}
   function setNum(f,v){if(byField[f]) byField[f].value=v;}
@@ -5481,7 +5457,17 @@ setInterval(function(){
   function listForCtx(ctx){
     var cfg=CONTEXTS[ctx];if(!cfg) return [];
     var arr=OPTIONS[cfg.list]||[];
-    if(ctx==='custom') arr=arr.filter(x=>SELECTED_WEAPONS.indexOf(x.weapon)>=0);
+    if(ctx==='custom'){
+      var pool=SELECTED_WEAPONS;
+      if(activeWeapon) pool=[activeWeapon];
+      arr=arr.filter(x=>pool.indexOf(x.weapon)>=0);
+      if(hasBuiltinEquip()){
+        pool.forEach(function(w){
+          var item=Object.assign({},BUILTIN_CUSTOM,{weapon:w,existing:domHasBuiltinOnWeapon(w)});
+          arr=arr.concat([item]);
+        });
+      }
+    }
     return arr;
   }
   function calc(tab,item){
@@ -5500,14 +5486,14 @@ setInterval(function(){
     return {cost:0,upkeep:0,waived:0};
   }
   function labelOf(tab,item){
-    if(tab==='ability') return {name:'《'+item.name+'》（'+item.type+'）',desc:'【'+item.system+'】'+item.effect};
+    if(tab==='ability') return {name:(item.type||'能力')+'-'+item.name,desc:'【'+item.system+'】'+item.effect};
     if(tab==='custom'){
       var applied=item.applied&&item.applied.length?('　【实际生效：'+item.applied.join('；')+'】'):'';
-      return {name:item.weapon+' · '+item.name,desc:item.effect+applied};
+      return {name:(item.weapon||'武器')+'-'+item.name,desc:item.effect+applied};
     }
-    if(tab==='equipment') return {name:item.name+'（'+item.category+'）',desc:item.effect};
-    if(tab==='item') return {name:item.name+'（'+item.price+'点 · 消耗品）',desc:item.effect};
-    if(tab==='contract') return {name:item.kind+' · '+item.name,desc:'能力系统：'+item.sysText+'　特征：'+item.feature+'　性质：'+item.nature+'　由来：'+item.source};
+    if(tab==='equipment') return {name:(item.category||'装备')+'-'+item.name,desc:item.effect};
+    if(tab==='item') return {name:'道具-'+item.name+'（'+item.price+'点 · 消耗品）',desc:item.effect};
+    if(tab==='contract') return {name:(item.kind||'契约')+'-'+item.name,desc:'能力系统：'+item.sysText+'　特征：'+item.feature+'　性质：'+item.nature+'　由来：'+item.source};
     return {name:item.label,desc:'角色：'+item.role+'　'+item.effect};
   }
   function itemHtml(rec){
@@ -5651,14 +5637,15 @@ setInterval(function(){
           block=document.createElement('div');block.className='weapon-block';block.setAttribute('data-runtime-block','1');
           block.innerHTML='<div class="weapon-block-title">'+esc(wname)+'</div>'+
             '<div class="weapon-row"><div class="weapon-cell" style="grid-column:1/-1;"><b>武器名:</b>'+esc(wname)+'</div></div>'+
-            '<div class="weapon-custom-title">定制<span class="upkeep-pill" data-runtime-base="0">合计维护费 0</span></div>'+
+            '<div class="weapon-custom-title">定制<span class="upkeep-pill" data-runtime-base="0">合计维护费 0</span>'+
+            '<button type="button" class="section-add-btn custom-add-btn" data-add-context="custom" data-add-weapon="'+esc(wname)+'" style="margin-left:auto">添加定制</button></div>'+
             '<div class="weapon-custom-row"></div>';
           appendTo(wsec,block);
         }
         var crow=block.querySelector('.weapon-custom-row');
         if(!crow){crow=document.createElement('div');crow.className='weapon-custom-row';block.appendChild(crow);}
         appendTo(crow,mk('weapon-custom-item',
-          rawCell('定制名',esc(wname+' · '+it.name)+'（价格 '+(it.price||0)+'） '+rm(rec))+
+          rawCell('定制名',esc(wname+'-'+it.name)+'（价格 '+(it.price||0)+'） '+rm(rec))+
           cell('维护费',rec.upkeep||0)+
           cellCls('效果',it.effect||'—','custom-effect'),rec.key));
         var cpill=block.querySelector('.weapon-custom-title .upkeep-pill');
@@ -5723,17 +5710,20 @@ setInterval(function(){
       // 能力/人脉/契约等不消耗信用点、也不产生维护费，则不显示费用行
       var showMeta=!!(c.waived||c.cost||c.upkeep);
       // 人脉允许重复添加（同一个人脉可被多次追加，各自带不同备注）
-      var disabled=activeCtx!=='connection'&&added.concat(confirmed).some(a=>a.key===key);
+      var disabled=activeCtx!=='connection'&&(item.existing||added.concat(confirmed).some(a=>a.key===key));
       return '<button type="button" class="add-option" data-ctx="'+activeCtx+'" data-idx="'+idx+'"'+(disabled?' disabled':'')+'>'+
         '<b>'+esc(l.name)+'</b>'+(disabled?'<span class="add-meta">已添加</span>':(showMeta?'<div class="add-meta">'+esc(meta)+'</div>':''))+
         '<div class="add-desc">'+esc(l.desc)+'</div></button>';
     }).join('');
     document.getElementById('add-list').innerHTML=html||'<div class="hint">没有匹配项</div>';
   }
-  function openAdd(ctx){
+  function openAdd(ctx,weapon){
     if(!CONTEXTS[ctx]) return;
     activeCtx=ctx;
-    document.getElementById('add-modal-title').textContent=CONTEXTS[ctx].title;
+    activeWeapon=(ctx==='custom'&&weapon)?String(weapon):'';
+    var title=CONTEXTS[ctx].title;
+    if(ctx==='custom') title=activeWeapon?(title+' · '+activeWeapon):'添加定制';
+    document.getElementById('add-modal-title').textContent=title;
     document.getElementById('add-search').value='';
     renderList();
     document.getElementById('add-modal').classList.add('show');
@@ -5741,6 +5731,7 @@ setInterval(function(){
   function closeAdd(){
     document.getElementById('add-modal').classList.remove('show');
     activeCtx=null;
+    activeWeapon='';
   }
   function addItem(ctx,idx){
     var item=listForCtx(ctx)[idx];if(!item) return;
@@ -5786,26 +5777,42 @@ setInterval(function(){
       downloadHTML(html,name);msg('已下载新文件，请替换原文件');
     }
   }
+  function initDirectEditor(box){
+    applyEditing(true);
+    const input=box.querySelector('#card-name-input');
+    if(input && DATA.__name) input.value=DATA.__name;
+    const fields=()=>Array.from(box.querySelectorAll('input,textarea,select'));
+    const signature=()=>JSON.stringify([fields().map(el=>[el.value,el.checked]),window._cardRuntimeState()]);
+    let saved=signature();
+    window.yu7Saved=key=>{saved=key};
+    window.yu7Snapshot=function(){
+      clearTimeout(autoSaveTimer);
+      const key=signature();
+      if(key===saved) return null;
+      const name=(input?input.value:DATA.__name||'').trim();
+      const copy=box.cloneNode(true);
+      const dest=copy.querySelectorAll('input,textarea,select');
+      fields().forEach((el,i)=>{
+        const target=dest[i];
+        if(el.tagName==='TEXTAREA') target.textContent=el.value;
+        else if(el.tagName==='SELECT') Array.from(target.options).forEach((o,j)=>o.toggleAttribute('selected',el.options[j].selected));
+        else{
+          target.setAttribute('value',el===input?name:el.value);
+          if(el.type==='checkbox'||el.type==='radio') target.toggleAttribute('checked',el.checked);
+        }
+      });
+      const hint=copy.querySelector('#add-msg');
+      if(hint) hint.textContent=BASE_MSG;
+      return {key,name,frag:copy.innerHTML,runtime:window._cardRuntimeState()};
+    };
+  }
   // 保存当前角色卡：独立文件优先覆盖原文件，主页面则导出角色卡。
   // silent=true 用于数值输入后的自动保存：不加任何提示，做到无感同步。
   function saveCard(silent){
     save();
-    // 统一模板（数据化卡片）：把当前面板写回卡片墙记录，不再生成独立文件
     if(document.body.getAttribute('data-card-view')==='1'){
-      var tagV=document.getElementById('card-data');
-      var payV={}; try{payV=JSON.parse(tagV.textContent)||{};}catch(e){}
-      var runtimeV=window._cardRuntimeState();
-      var boxV=document.getElementById('result-area');
-      var cloneV=boxV.cloneNode(true);
-      var srcV=boxV.querySelectorAll('input,textarea,select');
-      var dstV=cloneV.querySelectorAll('input,textarea,select');
-      srcV.forEach(function(el,i){
-        var t=dstV[i]; if(!t) return;
-        if(el.tagName==='SELECT'){ [].slice.call(t.options).forEach(function(o){ o.selected=(o.value===el.value); }); }
-        else { t.setAttribute('value',el.value); }
-      });
-      try{ window.parent.postMessage({type:'yu7-card-save',name:payV.__name||'',frag:cloneV.innerHTML,runtime:runtimeV,auto:!!silent},'*'); }catch(e){}
-      if(!silent) msg('已保存到卡片墙');
+      if(window.parent!==window && window.parent.document.getElementById('card-full-frame')?.contentWindow===window)
+        void window.parent.syncCardFromWall(true);
       return;
     }
     if(document.body.getAttribute('data-card-export')==='1'){
@@ -5921,7 +5928,7 @@ setInterval(function(){
   },true);
   document.addEventListener('click',function(e){
     var addBtn=e.target.closest?e.target.closest('[data-add-context]'):null;
-    if(addBtn){e.stopPropagation();openAdd(addBtn.getAttribute('data-add-context'));return;}
+    if(addBtn){e.stopPropagation();openAdd(addBtn.getAttribute('data-add-context'),addBtn.getAttribute('data-add-weapon'));return;}
     if(e.target.id==='close-add-btn'){e.stopPropagation();closeAdd();return;}
     var confirmBtn=e.target.closest?e.target.closest('#confirm-added-btn'):null;
     if(confirmBtn){e.stopPropagation();confirmAdded();return;}
@@ -5935,7 +5942,13 @@ setInterval(function(){
       if(idx<0){confirmed.forEach((a,i)=>{if(hit(a)){idx=i;isConfirmed=true;}});}
       if(idx>=0){
         var list=isConfirmed?confirmed:added;
-        refund(list[idx]);list.splice(idx,1);
+        var removed=list[idx];
+        refund(removed);list.splice(idx,1);
+        // 移除装备「内置武器」时，连带移除它解锁的「内置武器」定制
+        if(removed.tab==='equipment'&&removed.item&&removed.item.name==='内置武器'){
+          var dropB=function(a){return !(a.tab==='custom'&&a.item&&a.item.name==='内置武器');};
+          confirmed=confirmed.filter(dropB);added=added.filter(dropB);
+        }
         save();renderConfirmed();renderAdded();renderList();msg('已移除');
       }
       return;
@@ -5974,7 +5987,9 @@ setInterval(function(){
 
   document.addEventListener('DOMContentLoaded',function(){
     var box=document.getElementById('result-area');
-    if(box&&box.style.display!=='none'){prepareCardDom(box);initCardRuntime();}
+    if(box&&box.style.display!=='none'){prepareCardDom(box);initCardRuntime();
+      if(document.body.getAttribute('data-card-view')==='1') initDirectEditor(box);
+    }
     growAllConn();
     setTimeout(growAllConn,80);   // 字体/宽度落地后再量一次，避免只算出一行高
   });
