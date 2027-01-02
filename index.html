@@ -213,7 +213,7 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .equip-title-main{display:flex;align-items:center;gap:8px;min-width:0;}
 .equip-block + .equip-block{margin-top:10px;}
 .equip-block-title{font-size:.85rem;font-weight:700;color:#334155;margin-bottom:4px;}
-.equip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#cbd5e1;border:1px solid #e2e8f0;border-left:4px solid var(--primary);border-radius:6px;overflow:hidden;}   /* 装备名/价格/维护费：三格等宽 */
+.equip-row{position:relative;display:grid;grid-template-columns:2fr 1fr 1fr;gap:1px;background:#cbd5e1;border:1px solid #e2e8f0;border-left:4px solid var(--primary);border-radius:6px;overflow:hidden;}   /* 装备名 50% / 价格 25% / 维护费 25%；编辑态移除按钮浮在右上角不占列 */
 .equip-row + .equip-row{margin-top:6px;}
 .equip-empty{font-size:.82rem;color:#94a3b8;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;padding:8px 10px;}
 /* ==== 道具：与装备同款展开块，但只有 名称/效果/价格（消耗品不产生维护费） ==== */
@@ -222,7 +222,10 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .item-section-title.with-add{display:flex;justify-content:space-between;align-items:center;gap:10px;}
 .item-block + .item-block{margin-top:10px;}
 .item-block-title{font-size:.85rem;font-weight:700;color:#334155;margin-bottom:4px;}
-.item-row{display:grid;grid-template-columns:1.3fr .7fr;gap:1px;background:#cbd5e1;border:1px solid #e2e8f0;border-left:4px solid var(--accent);border-radius:6px;overflow:hidden;}
+.item-row{display:grid;grid-template-columns:1.3fr .7fr;gap:1px;position:relative;background:#cbd5e1;border:1px solid #e2e8f0;border-left:4px solid var(--accent);border-radius:6px;overflow:hidden;}
+.equip-row>.runtime-remove,.item-row>.runtime-remove{position:absolute;top:3px;right:3px;width:22px;height:22px;padding:0;border-radius:50%;justify-content:center;font-size:.72rem;}
+#result-area.card-editing .equip-row>.weapon-cell:nth-child(3),
+#result-area.card-editing .item-row>.weapon-cell:nth-child(2){padding-right:26px;}
 .item-row + .item-row{margin-top:6px;}
 /* 道具格：道具名 / 价格 两格（标签和值同一行），效果整行放在下面 —— 与武器/装备同款 */
 @media (max-width:560px){
@@ -268,15 +271,16 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .added-group-title{font-size:.8rem;font-weight:700;color:#475569;border-left:3px solid var(--primary);padding-left:6px;margin-bottom:4px;}
 .added-item{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #e2e8f0;padding:6px 0;font-size:.84rem;line-height:1.6;}
 .added-item:last-child{border-bottom:none;}
-.added-item button{align-self:flex-start;flex:none;border:none;background:none;color:#ef4444;cursor:pointer;font-family:inherit;font-size:.78rem;}
+.added-item button{align-self:flex-start;flex:none;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;cursor:pointer;font-family:inherit;font-size:.72rem;font-weight:700;line-height:1;padding:4px 9px;border-radius:10px;white-space:nowrap;}
+.added-item button:hover{background:#fee2e2;border-color:#fca5a5;color:#b91c1c;}
 .added-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;}
 .added-head .added-title{margin-bottom:0;}
 .confirm-added-btn{flex:none;padding:4px 18px;border:none;border-radius:14px;background:var(--primary);color:#fff;font-family:inherit;font-size:.78rem;font-weight:700;cursor:pointer;}
 .confirm-added-btn:hover{filter:brightness(1.08);}
 .runtime-added-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.78rem;color:#475569;margin:2px 0 3px;}
 .runtime-added-head b{font-weight:700;overflow-wrap:anywhere;}
-.runtime-remove{flex:none;border:none;background:none;color:#ef4444;cursor:pointer;font-family:inherit;font-size:.75rem;padding:0 2px;}
-.runtime-remove:hover{text-decoration:underline;}
+.runtime-remove{flex:none;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;cursor:pointer;font-family:inherit;font-size:.72rem;font-weight:700;line-height:1;padding:4px 9px;border-radius:10px;white-space:nowrap;}
+.runtime-remove:hover{background:#fee2e2;border-color:#fca5a5;color:#b91c1c;}
 /* 追加人脉的自填备注：平时只读像正文，编辑态才可写 */
 .conn-note-input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:5px 9px;border:1px dashed #cbd5e1;border-radius:6px;background:#fff;font-family:inherit;font-size:.82rem;line-height:1.5;color:#92400e;resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;min-height:calc(1.5em + 10px);}
 .conn-note-input:read-only{border-color:transparent;background:transparent;padding-left:0;}
@@ -286,7 +290,7 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .result-label .runtime-remove{margin-left:auto;}
 /* 「移除」只在编辑态（姓名栏开了 ✎ 编辑）出现，平时看卡是干净的 */
 .runtime-remove,[data-remove-key]{display:none;}
-#result-area.card-editing .runtime-remove,#result-area.card-editing [data-remove-key]{display:inline-block;}
+#result-area.card-editing .runtime-remove,#result-area.card-editing [data-remove-key]{display:inline-flex;align-items:center;}
 .add-box{max-width:720px;}
 .add-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;}
 .add-tabs button{padding:6px 12px;border:1px solid #e5e7eb;background:#fff;border-radius:16px;cursor:pointer;font-family:inherit;font-size:.8rem;}
@@ -433,7 +437,10 @@ body{font-family:system-ui,"Microsoft YaHei",sans-serif}
 #result-area .sheet-title{color:var(--primary)}
 #card-full-view>div:first-child{flex-wrap:wrap;background:#f5f6fe!important}
 #card-full-view>div:first-child button{min-height:44px;min-width:44px}
-#card-full-title{overflow-wrap:anywhere;white-space:normal!important}
+#card-full-title{overflow-wrap:anywhere;white-space:nowrap!important}
+#card-full-edit{flex:none;border:1px solid #f59e0b;background:#fffbeb;color:#b45309;border-radius:16px;padding:5px 12px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;}
+#card-full-edit.on{background:#f59e0b;color:#fff;border-color:#f59e0b;}
+#card-full-edit:disabled{opacity:.45;cursor:not-allowed;}
 body[data-card-view] .container,body[data-card-export] .container{padding:0}
 body[data-card-view] #result-area,body[data-card-export] #result-area{margin:0;border-radius:0;border:none}
 @media(max-width:540px){
@@ -443,7 +450,6 @@ body[data-card-view] #result-area,body[data-card-export] #result-area{margin:0;b
 .mast svg{width:46px}
 #gm-btn{padding:0 10px}
 #my-cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
-#card-full-title{flex-basis:100%!important}
 #quiz-container,#result-area{padding:12px}
 .open-record{padding:13px 10px}
 .facts em{font-size:13px}
@@ -707,6 +713,7 @@ try {
 <!-- 完整角色卡全屏查看层 -->
 <div id="card-full-view" style="display:none;position:fixed;inset:0;z-index:20000;background:#fff;flex-direction:column;">
   <div style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 14px;background:#eef2ff;border-bottom:1px solid #c7d2fe;">
+    <button id="card-full-edit" onclick="toggleCardEdit()" aria-label="编辑角色卡">✎ 编辑</button>
     <span id="card-full-title" style="flex:1 1 auto;min-width:0;font-weight:700;color:#3730a3;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🧾 角色卡</span>
     <button id="card-full-list" onclick="openCardListSheet()" title="角色卡列表" aria-label="角色卡列表" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 9px;font-size:.9rem;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.2;white-space:nowrap;">📋</button>
     <button onclick="closeCardFull()" style="flex:none;border:1px solid #a5b4fc;background:#fff;color:#4338ca;border-radius:16px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">✕ 关闭</button>
@@ -4142,6 +4149,7 @@ function _showFullCardError(c, ownerUid){
   if(t) t.textContent=(uid===_tgUserId()?'🧾 ':'👥 ')+nm;
   const f=box.querySelector('iframe');
   if(f) f.src=_cardBlobUrl;
+  syncCardEditBtn(false,true);
   box.style.display='flex';
 }
 /* 点卡片：打开完整角色卡（和旧导出一致，可编辑/添加/保存），用全屏 iframe */
@@ -4197,6 +4205,7 @@ function _showCardLoading(){
   _cardBlobUrl=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   const t=$('#card-full-title'); if(t) t.textContent='🧾 读取中';
   const f=box.querySelector('iframe'); if(f) f.src=_cardBlobUrl;
+  syncCardEditBtn(false,true);
   box.style.display='flex';
 }
 function _showCardDetail(idx, ownerUid, listOverride){
@@ -4269,6 +4278,7 @@ function _showCardDetail(idx, ownerUid, listOverride){
     _editor={uid,card:c,pending:null,again:false};
     f.src=_cardBlobUrl;
     // 必须用 flex 才会让 iframe 的 flex:1 生效；block 下 iframe 退回默认 150px 高
+    syncCardEditBtn(false,false);
     box.style.display='flex';
     if(migrated) _renderMyCards(_myCardsCache);
     return;
@@ -4276,12 +4286,33 @@ function _showCardDetail(idx, ownerUid, listOverride){
   // 没有完整卡 → 严格报错，绝不渲染半成品（开卡入口应先拿到线上完整卡）
   _showFullCardError(c, uid);
 }
+/* 顶栏「✎ 编辑」：控制 iframe 里角色卡的编辑态（添加/移除按钮只在编辑态显示） */
+function syncCardEditBtn(on, disabled){
+  const b=$('#card-full-edit');
+  if(!b) return;
+  if(typeof disabled==='boolean') b.disabled=disabled;
+  b.classList.toggle('on',!!on);
+  b.textContent=on?'✓ 完成':'✎ 编辑';
+  b.setAttribute('aria-pressed',on?'true':'false');
+}
+function toggleCardEdit(){
+  const b=$('#card-full-edit');
+  if(b&&b.disabled) return;
+  const f=$('#card-full-frame');
+  let next=false;
+  try{
+    const w=f&&f.contentWindow;
+    if(w&&typeof w.yu7SetEditing==='function') next=!!w.yu7SetEditing();
+  }catch(e){}
+  syncCardEditBtn(next);
+}
 async function closeCardFull(discard=false){
   closeCardListSheet();
   if(!await _leaveEditor(discard)) return;
   ++_opening;
   _cardViewName=_cardViewId='';
   _cardOwnerUid='';
+  syncCardEditBtn(false,false);
   const box=$('#card-full-view');
   if(box) box.style.display='none';
   const f=box&&box.querySelector('iframe'); if(f) f.src='';
@@ -5051,7 +5082,7 @@ setInterval(function(){
     contract:{title:'添加契约',list:'contracts'},
     connection:{title:'添加人脉',list:'connections'}
   };
-  var BASE_MSG=document.body.getAttribute('data-card-view')==='1'?'可直接编辑，关闭或切卡时自动保存。':'点「✎ 编辑」可新增内容。';
+  var BASE_MSG=document.body.getAttribute('data-card-view')==='1'?'点顶栏「✎ 编辑」可新增或移除，关闭或切卡时自动保存。':'点「✎ 编辑」可新增内容。';
   var esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   var numOnly=s=>{var m=String(s).match(/-?\d+(?:\.\d+)?/);return m?m[0]:'0';};
   var hash=s=>{var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -5313,11 +5344,15 @@ setInterval(function(){
 
   /* 数值框：输入即落到本卡 localStorage（刷新不丢），再防抖写回卡片墙。
      只有全屏卡视图（iframe）要回写主页面；独立导出文件仍只存自身。 */
-  function onNumChange(){
-    save();
+  /* 全屏卡里增删内容后也要防抖回写云端（与数值输入同一条自动保存通道） */
+  function scheduleAutoSave(){
     if(document.body.getAttribute('data-card-view')!=='1') return;
     clearTimeout(autoSaveTimer);
     autoSaveTimer=setTimeout(function(){ saveCard(true); },500);
+  }
+  function onNumChange(){
+    save();
+    scheduleAutoSave();
   }
   window.initCardRuntime=function(){
     var box=document.getElementById('result-area');
@@ -5409,8 +5444,12 @@ setInterval(function(){
     return !!(box&&box.classList.contains('card-editing'));
   };
   window.yu7SetEditing=function(on){
-    if(document.body.getAttribute('data-card-view')==='1') return applyEditing(true);
-    const next=applyEditing(typeof on==='boolean'?on:!window.yu7IsEditing());
+    var next=applyEditing(typeof on==='boolean'?on:!window.yu7IsEditing());
+    // 全屏卡由外层顶栏的编辑按钮控制，切换结果由调用方同步到按钮上
+    if(document.body.getAttribute('data-card-view')==='1'){
+      if(!next) closeAdd();   // 退出编辑时把还开着的添加弹窗一起收起
+      return next;
+    }
     msg(next?'点各栏右侧「添加」即可新增':'已退出编辑');
     return next;
   };
@@ -5524,6 +5563,7 @@ setInterval(function(){
     confirmed=confirmed.concat(added);
     added=[];
     save();renderConfirmed();renderAdded();renderList();
+    scheduleAutoSave();
     msg('追加内容已确认，已显示在上方对应栏目');
   }
   // 把已确认的追加项按分类落到上方对应栏目，并重算合计
@@ -5596,8 +5636,9 @@ setInterval(function(){
           appendTo(isec,block);
         }
         appendTo(block,mk('item-row',
-          rawCell('道具名','<strong>'+esc(it.name)+'</strong> '+rm(rec))+
-          cell('价格',it.price||0)+cellCls('效果',it.effect||'—','item-effect'),rec.key));
+          rawCell('道具名','<strong>'+esc(it.name)+'</strong>')+
+          cell('价格',it.price||0)+rm(rec)+
+          cellCls('效果',it.effect||'—','item-effect'),rec.key));
       });
     }
     // 装备 → 按大类归入对应 equip-block（如「电子装备」）
@@ -5621,9 +5662,9 @@ setInterval(function(){
           appendTo(esec,block);
         }
         appendTo(block,mk('equip-row',
-          rawCell('装备名','<strong>'+esc(it.name)+'</strong> '+rm(rec))+
+          rawCell('装备名','<strong>'+esc(it.name)+'</strong>')+
           cell('价格',it.price||0)+
-          cell('维护费',rec.upkeep||0)+
+          cell('维护费',rec.upkeep||0)+rm(rec)+
           cellCls('效果',it.effect||'—','equip-effect'),rec.key));
       });
     }
@@ -5729,7 +5770,8 @@ setInterval(function(){
     document.getElementById('add-modal').classList.add('show');
   }
   function closeAdd(){
-    document.getElementById('add-modal').classList.remove('show');
+    var m=document.getElementById('add-modal');
+    if(m) m.classList.remove('show');
     activeCtx=null;
     activeWeapon='';
   }
@@ -5778,7 +5820,8 @@ setInterval(function(){
     }
   }
   function initDirectEditor(box){
-    applyEditing(true);
+    // 全屏卡默认只读查看，点顶栏「✎ 编辑」才进入编辑态（显示添加/移除）
+    applyEditing(false);
     const input=box.querySelector('#card-name-input');
     if(input && DATA.__name) input.value=DATA.__name;
     const fields=()=>Array.from(box.querySelectorAll('input,textarea,select'));
@@ -5950,6 +5993,7 @@ setInterval(function(){
           confirmed=confirmed.filter(dropB);added=added.filter(dropB);
         }
         save();renderConfirmed();renderAdded();renderList();msg('已移除');
+        scheduleAutoSave();
       }
       return;
     }
