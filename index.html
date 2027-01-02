@@ -43,7 +43,7 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);dis
 }
 
 /* 能力行 / 人脉行：左=名字(右上角类型)，右=直接展开的内容（结果页复用） */
-.ability-row{display:flex;gap:12px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid var(--primary);border-radius:8px;padding:10px 12px;margin-top:8px;}
+.ability-row{position:relative;display:flex;gap:12px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid var(--primary);border-radius:8px;padding:10px 12px;margin-top:8px;}
 .ability-tag-box{flex:0 0 110px;position:relative;padding-right:46px;display:flex;align-items:flex-start;}
 .ability-tag-box .ability-name{font-weight:700;color:#0f172a;font-size:.9rem;line-height:1.4;}
 .ability-tag-box .ability-type{position:absolute;top:0;right:0;}
@@ -182,7 +182,7 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .weapon-row .weapon-cell b{display:inline;margin:0;font-size:.78rem;}
 .weapon-row .weapon-note{grid-column:1/-1;white-space:normal;overflow:visible;text-overflow:clip;}   /* 备注独占第二行，过长可换行 */
 .weapon-custom-row{grid-template-columns:minmax(0,1fr);}
-.weapon-custom-item{display:grid;grid-template-columns:1.7fr .9fr;gap:1px;background:#cbd5e1;}  /* 定制名（更宽）/ 维护费 */
+.weapon-custom-item{position:relative;display:grid;grid-template-columns:1.7fr .9fr;gap:1px;background:#cbd5e1;}  /* 定制名（更宽）/ 维护费 */
 /* 定制 / 装备 / 道具：与武器同款「标签:值 同一行」的单行格，字号统一到能力正文 .85rem */
 .weapon-custom-item .weapon-cell,
 .equip-row .weapon-cell,
@@ -223,9 +223,11 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .item-block + .item-block{margin-top:10px;}
 .item-block-title{font-size:.85rem;font-weight:700;color:#334155;margin-bottom:4px;}
 .item-row{display:grid;grid-template-columns:1.3fr .7fr;gap:1px;position:relative;background:#cbd5e1;border:1px solid #e2e8f0;border-left:4px solid var(--accent);border-radius:6px;overflow:hidden;}
-.equip-row>.runtime-remove,.item-row>.runtime-remove{position:absolute;top:3px;right:3px;width:22px;height:22px;padding:0;border-radius:50%;justify-content:center;font-size:.72rem;}
-#result-area.card-editing .equip-row>.weapon-cell:nth-child(3),
-#result-area.card-editing .item-row>.weapon-cell:nth-child(2){padding-right:26px;}
+.equip-row>.runtime-remove,.item-row>.runtime-remove,.weapon-custom-item>.runtime-remove{position:absolute;top:3px;right:3px;width:22px;height:22px;padding:0;border-radius:50%;justify-content:center;font-size:.72rem;}
+/* 有移除按钮的追加行常驻右侧内边距：编辑/查看切换只改按钮可见性，文字不重排 */
+.equip-row[data-runtime-added]>.weapon-cell:nth-child(3),
+.item-row[data-runtime-added]>.weapon-cell:nth-child(2),
+.weapon-custom-item[data-runtime-added]>.weapon-cell:nth-child(2){padding-right:26px;}
 .item-row + .item-row{margin-top:6px;}
 /* 道具格：道具名 / 价格 两格（标签和值同一行），效果整行放在下面 —— 与武器/装备同款 */
 @media (max-width:560px){
@@ -259,9 +261,9 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .result-label .card-add-btn{margin-left:auto;}
 .section-add-btn,.card-add-btn{flex:none;padding:3px 10px;border:1px solid var(--primary);border-radius:12px;background:#fff;color:var(--primary);font-family:inherit;font-size:.75rem;font-weight:600;cursor:pointer;white-space:nowrap;}
 .section-add-btn:hover,.card-add-btn:hover{background:#eef2ff;}
-/* 添加按钮默认收起：先点姓名右侧「✎ 编辑」才出现 */
-.section-add-btn,.card-add-btn{display:none;}
-#result-area.card-editing .section-add-btn,#result-area.card-editing .card-add-btn{display:inline-flex;align-items:center;}
+/* 添加按钮平时占着位置但不可见：切换编辑态只改可见性，标题栏宽度/高度不跳 */
+.section-add-btn,.card-add-btn{display:inline-flex;align-items:center;visibility:hidden;}
+#result-area.card-editing .section-add-btn,#result-area.card-editing .card-add-btn{visibility:visible;}
 .card-edit-toggle{flex:none;margin-left:auto;padding:5px 12px;border:1px solid #f59e0b;border-radius:14px;background:#fffbeb;color:#b45309;font-family:inherit;font-size:.78rem;font-weight:700;cursor:pointer;white-space:nowrap;}
 .card-edit-toggle.on{background:#f59e0b;color:#fff;border-color:#f59e0b;}
 .added-section:empty{display:none;}
@@ -279,18 +281,19 @@ button.secondary{background:transparent;color:var(--text);border:1px solid #d1d5
 .confirm-added-btn:hover{filter:brightness(1.08);}
 .runtime-added-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.78rem;color:#475569;margin:2px 0 3px;}
 .runtime-added-head b{font-weight:700;overflow-wrap:anywhere;}
-.runtime-remove{flex:none;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;cursor:pointer;font-family:inherit;font-size:.72rem;font-weight:700;line-height:1;padding:4px 9px;border-radius:10px;white-space:nowrap;}
+.runtime-remove{display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;cursor:pointer;font-family:inherit;font-size:.72rem;font-weight:700;line-height:1;padding:4px 9px;border-radius:10px;white-space:nowrap;}
 .runtime-remove:hover{background:#fee2e2;border-color:#fca5a5;color:#b91c1c;}
 /* 追加人脉的自填备注：平时只读像正文，编辑态才可写 */
 .conn-note-input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:5px 9px;border:1px dashed #cbd5e1;border-radius:6px;background:#fff;font-family:inherit;font-size:.82rem;line-height:1.5;color:#92400e;resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;min-height:calc(1.5em + 10px);}
-.conn-note-input:read-only{border-color:transparent;background:transparent;padding-left:0;}
+.conn-note-input:read-only{border-color:transparent;background:transparent;}
 .conn-note-input:focus{outline:none;border-color:#f59e0b;background:#fffbeb;}
 #result-area.card-editing .conn-note-input{border-color:#f59e0b;background:#fffbeb;}
-.ability-row-body .runtime-remove{float:right;}
+.ability-row>.ability-row-body>.runtime-remove{position:absolute;top:8px;right:10px;float:none;}
+.runtime-ability .ability-row-body,.runtime-connection .ability-row-body{padding-right:48px;}
 .result-label .runtime-remove{margin-left:auto;}
-/* 「移除」只在编辑态（姓名栏开了 ✎ 编辑）出现，平时看卡是干净的 */
-.runtime-remove,[data-remove-key]{display:none;}
-#result-area.card-editing .runtime-remove,#result-area.card-editing [data-remove-key]{display:inline-flex;align-items:center;}
+/* 「移除」常驻占位，只在编辑态显形：平时看卡干净，切换编辑不引起重排 */
+.runtime-remove,[data-remove-key]{visibility:hidden;}
+#result-area.card-editing .runtime-remove,#result-area.card-editing [data-remove-key]{visibility:visible;}
 .add-box{max-width:720px;}
 .add-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;}
 .add-tabs button{padding:6px 12px;border:1px solid #e5e7eb;background:#fff;border-radius:16px;cursor:pointer;font-family:inherit;font-size:.8rem;}
@@ -5686,8 +5689,8 @@ setInterval(function(){
         var crow=block.querySelector('.weapon-custom-row');
         if(!crow){crow=document.createElement('div');crow.className='weapon-custom-row';block.appendChild(crow);}
         appendTo(crow,mk('weapon-custom-item',
-          rawCell('定制名',esc(wname+'-'+it.name)+'（价格 '+(it.price||0)+'） '+rm(rec))+
-          cell('维护费',rec.upkeep||0)+
+          rawCell('定制名',esc(wname+'-'+it.name)+'（价格 '+(it.price||0)+'）')+
+          cell('维护费',rec.upkeep||0)+rm(rec)+
           cellCls('效果',it.effect||'—','custom-effect'),rec.key));
         var cpill=block.querySelector('.weapon-custom-title .upkeep-pill');
         if(cpill){
